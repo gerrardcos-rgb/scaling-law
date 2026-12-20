@@ -6,7 +6,6 @@
   <title>SCALING LAW v5 — 10-Hour AI Tycoon Incremental</title>
   <meta name="description" content="Playable 10-hour 3-stage AI tycoon incremental game with Engineering Stability, Data Wall, Red Queen SOTA, multi-brand silicon, 16 AI legends, lab charters, autosave, and 3D Earth hyperscale race." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Ctext x='16' y='22' font-family='sans-serif' font-size='15' font-weight='900' text-anchor='middle' fill='white'%3ESL%3C/text%3E%3C/svg%3E" />
-  <script src="https://cdn.tailwindcss.com"></script>
   <style id="standalone-theme">
     :root {
       --background: #0d1117; --foreground: #e6edf3;
@@ -106,6 +105,8 @@
     @keyframes popIn { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
     .pop-in { animation: popIn 0.22s ease-out forwards; }
   </style>
+  <!-- Prebuilt from index.html's classes with the Tailwind v3 CLI (rebuild after adding new utility classes) -->
+  <link rel="stylesheet" href="tailwind.css" />
 </head>
 <body class="min-h-screen antialiased">
   <div id="app" class="max-w-[1440px] mx-auto px-3 py-2.5 space-y-2.5">
@@ -1697,7 +1698,7 @@
 
       const inputEl = document.getElementById('launch-name-input');
       const rawName = (inputEl && inputEl.value ? inputEl.value.trim() : '') || ctx.suggestedName;
-      const modelName = rawName.replace(/[<>]/g, '').slice(0, 24) || ctx.suggestedName;
+      const modelName = rawName.replace(/[<>"'`\\&]/g, '').slice(0, 24) || ctx.suggestedName;
 
       state.bestIQ = Math.max(state.bestIQ, ctx.finalIQ);
       state.flagshipName = modelName;
@@ -2309,12 +2310,62 @@
     }
 
     // ---------- PERSISTENT AUTOSAVE, OFFLINE PROGRESS & EXPORT/IMPORT ----------
+    // Storage key keeps its old name so existing saves still load; SAVE_VERSION tracks the format.
     const SAVE_KEY = 'scaling_law_v4_save';
+    const SAVE_VERSION = 5;
+    const ACCEPTED_SAVE_VERSIONS = [4, 5];
+
+    // Saves can come from a pasted string, so never trust their text: strip HTML/JS-breaking
+    // characters from every string, keep ids to [A-Za-z0-9_-], and drop odd object keys.
+    function sanitizeSaved(value, key = '') {
+      if (typeof value === 'string') {
+        if (/^id$|Id$/.test(key)) return value.replace(/[^\w-]/g, '');
+        // Straight double quotes become ” so a value can't break out of an HTML attribute (e.g. style="").
+        return value.replace(/[<>`\\]/g, '').replace(/"/g, '\u201D');
+      }
+      if (Array.isArray(value)) return value.map(v => sanitizeSaved(v, key));
+      if (value && typeof value === 'object') {
+        const out = {};
+        for (const k of Object.keys(value)) {
+          if (!/^[\w-]+$/.test(k) || k === '__proto__') continue;
+          out[k] = sanitizeSaved(value[k], k);
+        }
+        return out;
+      }
+      return (typeof value === 'number' && !Number.isFinite(value)) ? 0 : value;
+    }
+
+    // Deep-fill fields a newer version added: nested objects get missing keys from the fresh state,
+    // and arrays of {id} records (regions, rivals, contracts...) get missing fields per matching id.
+    function fillDefaults(fresh, saved) {
+      if (saved === undefined || saved === null) return fresh;
+      const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+      if (isObj(fresh) && isObj(saved)) {
+        const out = { ...saved };
+        for (const k of Object.keys(fresh)) out[k] = fillDefaults(fresh[k], saved[k]);
+        return out;
+      }
+      if (Array.isArray(fresh) && Array.isArray(saved) && fresh.some(f => isObj(f) && f.id !== undefined)) {
+        return saved.map(s => {
+          const match = isObj(s) ? fresh.find(f => isObj(f) && f.id === s.id) : null;
+          return match ? fillDefaults(match, s) : s;
+        });
+      }
+      return saved;
+    }
+
+    function hydrateState(savedState) {
+      const clean = sanitizeSaved(savedState);
+      const fresh = createInitialState(Number(clean.prestige) || 0);
+      const next = fillDefaults(fresh, clean);
+      next.paused = !!next.gameOver;
+      return next;
+    }
 
     function saveGame(silent = true) {
       try {
         if (!window.localStorage) return;
-        const payload = { version: 4, savedAt: Date.now(), state };
+        const payload = { version: SAVE_VERSION, savedAt: Date.now(), state };
         localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
         if (!silent) {
           spawnOrb('GAME SAVED', '#22c55e', 0.5, 0.25);
@@ -2363,11 +2414,8 @@
         const raw = localStorage.getItem(SAVE_KEY);
         if (!raw) return false;
         const parsed = JSON.parse(raw);
-        if (!parsed || !parsed.state || parsed.version !== 4) return false;
-        const fresh = createInitialState(parsed.state.prestige || 0);
-        state = Object.assign(fresh, parsed.state);
-        state.paused = false;
-        if (state.gameOver) state.paused = true;
+        if (!parsed || !parsed.state || !ACCEPTED_SAVE_VERSIONS.includes(parsed.version)) return false;
+        state = hydrateState(parsed.state);
         // Safe offline progress catch-up (capped at 4 hours, 40% passive rate, only when net positive!)
         const elapsedSec = Math.min(4 * 3600, Math.max(0, Math.floor((Date.now() - (parsed.savedAt || Date.now())) / 1000)));
         if (elapsedSec >= 30 && !state.gameOver) {
@@ -2389,7 +2437,7 @@
 
     function openSaveModal() {
       saveGame(true);
-      const exportStr = btoa(unescape(encodeURIComponent(JSON.stringify({ version: 4, savedAt: Date.now(), state }))));
+      const exportStr = btoa(unescape(encodeURIComponent(JSON.stringify({ version: SAVE_VERSION, savedAt: Date.now(), state }))));
       const customHTML = `
         <div class="subpanel p-3 space-y-2 text-xs">
           <div class="flex justify-between">
@@ -2419,10 +2467,9 @@
             if (!raw) return;
             try {
               const decoded = JSON.parse(decodeURIComponent(escape(atob(raw))));
-              if (!decoded || !decoded.state) throw new Error('Invalid save');
-              const fresh = createInitialState(decoded.state.prestige || 0);
-              state = Object.assign(fresh, decoded.state);
-              state.paused = false;
+              if (!decoded || !decoded.state || typeof decoded.state !== 'object') throw new Error('Invalid save');
+              if (decoded.version !== undefined && !ACCEPTED_SAVE_VERSIONS.includes(decoded.version)) throw new Error('Unknown save version');
+              state = hydrateState(decoded.state); // pauses a finished run instead of resuming it
               resetUIAfterNewRun();
               syncUIFromState();
               saveGame(true);
@@ -3968,6 +4015,7 @@
     document.getElementById('btn-save').addEventListener('click', openSaveModal);
     document.getElementById('btn-mute').addEventListener('click', (e) => { Sound.muted = !Sound.muted; e.target.textContent = Sound.muted ? 'SFX Off' : 'SFX On'; });
     document.getElementById('btn-reset').addEventListener('click', () => {
+      if (!window.confirm('Reset this run? This permanently deletes your saved progress. (Export a save code first if you want a backup.)')) return;
       try { if (window.localStorage) localStorage.removeItem(SAVE_KEY); } catch (_) {}
       state = createInitialState(0);
       resetUIAfterNewRun();
@@ -4045,7 +4093,8 @@
     (function() {
       const btn = document.getElementById("btn-theme");
       if (!btn) return;
-      const saved = localStorage.getItem("scaling_law_theme");
+      let saved = null;
+      try { saved = window.localStorage ? localStorage.getItem("scaling_law_theme") : null; } catch (_) {}
       if (saved === "light") { document.documentElement.classList.add("light"); btn.textContent = "Theme: Light"; }
       btn.addEventListener("click", () => {
         const isLight = document.documentElement.classList.toggle("light");
