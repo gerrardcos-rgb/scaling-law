@@ -104,6 +104,18 @@
     .pulse-cta { animation: pulseSoft 1.8s ease-in-out infinite; }
     @keyframes popIn { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
     .pop-in { animation: popIn 0.22s ease-out forwards; }
+    /* Launch day show */
+    @keyframes feedIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    .feed-in { animation: feedIn 0.28s ease-out both; }
+    @keyframes crownFlash {
+      0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+      30% { box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.9), 0 0 70px 14px rgba(245, 158, 11, 0.55); }
+      100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+    }
+    .launch-flash { animation: crownFlash 1.5s ease-out; }
+    @keyframes liveBlink { 50% { opacity: 0.2; } }
+    .live-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--error); margin-right: 6px; animation: liveBlink 1s steps(2) infinite; }
+    .arena-row { transition: opacity 0.22s ease-out, transform 0.22s ease-out; }
   </style>
   <!-- Prebuilt from index.html's classes with the Tailwind v3 CLI (rebuild after adding new utility classes) -->
   <link rel="stylesheet" href="tailwind.css" />
@@ -779,6 +791,7 @@
         lastBenchmark: null,
         flagshipName: 'StarterNet-0',
         arenaHistory: [],
+        rivalModels: null, // created lazily by ensureRivalModels()
         keynoteSurge: 0,
 
         hqBubble: null,
@@ -1515,6 +1528,11 @@
         lossHistory: [3.2],
         stability,
         stabilityChecked: false,
+        // One possible mid-run incident (node failure, data leak, emergent capability) somewhere in 25–75%
+        incidentAt: Math.random() < 0.40 ? 0.25 + Math.random() * 0.50 : null,
+        incidentDone: false,
+        iqMult: 1,
+        contaminated: false,
         dsName: dsProf.name,
         dsRp: dsProf.rp,
         gtm: state.gtmChannel,
@@ -1535,18 +1553,11 @@
     }
 
     function getFrontierArenaLeaderboard(overridePlayer = null) {
-      const sota = Math.max(12, state.industrySotaIQ);
-      const eraTag = state.stage === 1 ? 'v1' : (state.stage === 2 ? 'Pro' : 'Ultra');
-      const rivalSpecs = [
-        { lab: 'ApexAI', model: `Apex-${eraTag}`, mult: 1.06, color: '#f97316' },
-        { lab: 'TitanX', model: `Colossus-${eraTag}`, mult: 1.02, color: '#ef4444' },
-        { lab: 'DeepVertex', model: `Vertex-${eraTag}`, mult: 0.96, color: '#22c55e' },
-        { lab: 'JadeMind', model: `Jade-${eraTag}`, mult: 0.91, color: '#eab308' },
-        { lab: 'Aegis Labs', model: `Aegis-${eraTag}`, mult: 0.87, color: '#38bdf8' }
-      ];
-      const rows = rivalSpecs.map(r => {
-        const iq = Math.round(sota * r.mult);
-        return { isPlayer: false, lab: r.lab, model: r.model, iq, elo: iqToElo(iq), color: r.color };
+      ensureRivalModels();
+      const rows = RIVAL_MODEL_SPECS.map((spec, i) => {
+        const m = state.rivalModels[i];
+        const iq = Math.round(m.iq);
+        return { isPlayer: false, lab: spec.lab, model: m.name, iq, elo: iqToElo(iq), color: spec.color };
       });
       const pName = overridePlayer ? overridePlayer.name : (state.flagshipName || 'StarterNet-0');
       const pIQ = overridePlayer ? overridePlayer.iq : state.bestIQ;
@@ -1574,7 +1585,7 @@
       if (tr.dsRp) { state.rp += tr.dsRp; addLog(`Your team read the ${tr.dsName} papers: +${tr.dsRp} RP.`, 'good'); }
 
       const prevBestIQ = state.bestIQ;
-      const finalIQ = Math.round(tr.targetIQ);
+      const finalIQ = Math.round(tr.targetIQ * (tr.iqMult || 1));
       const gainPct = ((finalIQ - prevBestIQ) / Math.max(1, prevBestIQ)) * 100;
       const isWrapperFlop = state.modelsShipped > 0 && gainPct < 12;
       const isBreakthrough = gainPct >= 35;
@@ -1638,10 +1649,255 @@
       openLaunchDayModal(pendingLaunchCtx);
     }
 
-    function openLaunchDayModal(ctx) {
+    // ---------- TRAINING-RUN INCIDENTS (DECISIONS MID-RUN) ----------
+    function divergeRun(tr) {
+      state.training = null;
+      Sound.alert();
+      if (state.techs.checkpointing) {
+        const refund = Math.round(tr.upfrontCost * 0.65);
+        state.cash += refund;
+        spawnOrb('DIVERGED (CHECKPOINT SAVED 65%)', '#f59e0b', 0.42, 0.30);
+        addLog(`TRAINING DIVERGED: ${tr.name} failed stability (${Math.round(tr.stability * 100)}%). Elastic Checkpointing refunded ${fmtCash(refund)}!`, 'warn');
+      } else {
+        spawnOrb('RUN DIVERGED (NaN)!', '#ef4444', 0.42, 0.30);
+        addLog(`GRADIENT DIVERGENCE: ${tr.name} collapsed at ${Math.round(tr.stability * 100)}% Stability! Upgrade cooling, Intex/Nvidio, Kernel Devs, or Checkpointing.`, 'warn');
+      }
+    }
+
+    function earlyShipMult(tr) {
+      return 0.55 + 0.45 * clamp(tr.progress / tr.duration, 0, 1);
+    }
+
+    function shipRunEarly() {
+      const tr = state.training;
+      if (!tr) { closeModal(); return; }
+      const mult = earlyShipMult(tr);
+      tr.iqMult *= mult;
+      addLog(`Shipped ${tr.name} early at ${Math.round((tr.progress / tr.duration) * 100)}% trained (IQ ×${mult.toFixed(2)}).`, 'warn');
+      closeModal();
+      finishTrainingRun();
+    }
+
+    function openTrainingIncident(type) {
+      const tr = state.training;
+      if (!tr) return;
+      const pct = clamp(tr.progress / tr.duration, 0, 1);
+      const pctTxt = `${Math.round(pct * 100)}%`;
+      const shipAction = pct >= 0.40 ? [{
+        label: `Ship it now (IQ ×${earlyShipMult(tr).toFixed(2)} · beat the rivals to launch)`,
+        style: '',
+        fn: shipRunEarly
+      }] : [];
+      const done = (msg, tone = 'info') => { if (msg) addLog(msg, tone); closeModal(); };
+
+      if (type === 'spike') {
+        const last = tr.lossHistory[tr.lossHistory.length - 1] || 1;
+        tr.lossHistory.push(clamp(last * 2.2, 0.3, 3.6));
+        if (tr.lossHistory.length > 48) tr.lossHistory.shift();
+        const pushOdds = clamp(tr.stability + 0.20, 0.30, 0.90);
+        const rollbackTo = state.techs.checkpointing ? 0.45 : 0.30;
+        Sound.alert();
+        showModal({
+          kicker: 'TRAINING INCIDENT · LOSS SPIKE',
+          title: `${tr.name} is diverging!`,
+          body: `At ${pctTxt} the loss curve just shot up. This run only had ${Math.round(tr.stability * 100)}% stability, and the engineers need a call right now.`,
+          actions: [
+            { label: `Roll back to the last checkpoint (back to ${Math.round(rollbackTo * 100)}% · safe, costs time)`, style: 'btn-primary', fn: () => {
+              tr.progress = Math.min(tr.progress, tr.duration * rollbackTo);
+              tr.lossHistory.push(clamp(last, 0.2, 3.6));
+              done(`Rolled ${tr.name} back to its ${Math.round(rollbackTo * 100)}% checkpoint. Loss is stable again.`, 'info');
+            }},
+            { label: `Push through and hope it recovers (${Math.round(pushOdds * 100)}% · or the run dies)`, style: 'btn-warning', fn: () => {
+              if (Math.random() < pushOdds) {
+                tr.lossHistory.push(clamp(last * 0.9, 0.12, 3.6));
+                Sound.orb();
+                done(`The loss spike on ${tr.name} settled. Run saved!`, 'good');
+              } else {
+                closeModal();
+                divergeRun(tr);
+                renderAll();
+              }
+            }},
+            ...shipAction
+          ]
+        });
+        return;
+      }
+
+      if (type === 'node') {
+        const cost = Math.max(100, Math.round(tr.upfrontCost * 0.25));
+        const actions = [];
+        if (state.cash >= cost) actions.push({ label: `Hot-swap the dead rack (${fmtCash(cost)} · no delay)`, style: 'btn-primary', fn: () => {
+          state.cash -= cost;
+          done(`Hot-swapped the failed rack for ${fmtCash(cost)}. ${tr.name} is back at full speed.`, 'info');
+        }});
+        actions.push({ label: 'Limp on with fewer nodes (remaining run takes +35% longer)', style: actions.length ? '' : 'btn-primary', fn: () => {
+          tr.duration += (tr.duration - tr.progress) * 0.35;
+          done(`${tr.name} is limping on with fewer nodes. The rest of the run will take longer.`, 'warn');
+        }});
+        Sound.alert();
+        showModal({
+          kicker: 'TRAINING INCIDENT · HARDWARE FAILURE',
+          title: `A rack just died under ${tr.name}`,
+          body: `At ${pctTxt}, a power supply took out a full rack of accelerators. The run is stalled until you decide.`,
+          actions: [...actions, ...shipAction]
+        });
+        return;
+      }
+
+      if (type === 'contam') {
+        Sound.alert();
+        showModal({
+          kicker: 'TRAINING INCIDENT · DATA LEAK',
+          title: `Benchmark answers found in ${tr.name}'s data`,
+          body: `An eval curator found test-set questions mixed into the ${tr.dsName} corpus. Scores will look great. Too great.`,
+          actions: [
+            { label: 'Purge the shard and retrain it (lose 10% progress · slightly better model)', style: 'btn-success', fn: () => {
+              tr.progress = Math.max(0, tr.progress - tr.duration * 0.10);
+              tr.iqMult *= 1.03;
+              state.publicTrust = clamp(state.publicTrust + 3, 0, 100);
+              done(`Purged the leaked data from ${tr.name}. Clean evals, +3% Trust.`, 'good');
+            }},
+            { label: 'Ignore it (+6% scores · 45% chance of a scandal at launch)', style: 'btn-danger', fn: () => {
+              tr.iqMult *= 1.06;
+              tr.contaminated = true;
+              done(`Kept the leaked data in ${tr.name}. Benchmarks will look amazing… for now.`, 'warn');
+            }}
+          ]
+        });
+        return;
+      }
+
+      // emergent capability (good news, with a choice)
+      Sound.breakthrough();
+      showModal({
+        kicker: 'TRAINING INCIDENT · EMERGENT CAPABILITY',
+        title: `${tr.name} just did something new`,
+        body: `At ${pctTxt}, the model started solving problems it was never trained on. Your researchers want more compute to lean into it.`,
+        actions: [
+          { label: 'Double down (+10% IQ · run takes +20% longer)', style: 'btn-success', fn: () => {
+            tr.iqMult *= 1.10;
+            tr.duration *= 1.20;
+            done(`Doubling down on ${tr.name}'s emergent ability. +10% IQ, longer run.`, 'good');
+          }},
+          { label: 'Write it up and stay on schedule (+RP now)', style: 'btn-primary', fn: () => {
+            const rp = Math.max(20, Math.round(getRPRate() * 25));
+            state.rp += rp;
+            done(`Published notes on ${tr.name}'s emergent ability: +${fmtNum(rp)} RP.`, 'good');
+          }},
+          ...shipAction
+        ]
+      });
+    }
+
+    // ---------- RIVAL MODEL RELEASES (THE ARENA MOVES ON ITS OWN) ----------
+    const RIVAL_MODEL_SPECS = [
+      { id: 'apex', lab: 'ApexAI', base: 'Apex', mult: 1.06, color: '#f97316' },
+      { id: 'titanx', lab: 'TitanX', base: 'Colossus', mult: 1.02, color: '#ef4444' },
+      { id: 'deepvertex', lab: 'DeepVertex', base: 'Vertex', mult: 0.96, color: '#22c55e' },
+      { id: 'jademind', lab: 'JadeMind', base: 'Jade', mult: 0.91, color: '#eab308' },
+      { id: 'aegis', lab: 'Aegis Labs', base: 'Aegis', mult: 0.87, color: '#38bdf8' }
+    ];
+
+    function rivalLaunchInterval() {
+      const stageMult = state.stage === 1 ? 1.0 : (state.stage === 2 ? 1.25 : 1.45);
+      return (240 + Math.random() * 180) * stageMult;
+    }
+
+    function rivalNextName(spec, m) {
+      const era = state.stage === 1 ? '' : (state.stage === 2 ? ' Pro' : ' Ultra');
+      return `${spec.base}-${(m.version || 1) + 1}${era}`;
+    }
+
+    // Lazily create rival models (also covers older saves) and lift any that fell far behind SOTA.
+    function ensureRivalModels() {
+      const sota = Math.max(12, state.industrySotaIQ);
+      if (!Array.isArray(state.rivalModels) || state.rivalModels.length !== RIVAL_MODEL_SPECS.length) {
+        state.rivalModels = RIVAL_MODEL_SPECS.map((s, i) => ({
+          id: s.id, version: 1, name: `${s.base}-1`, iq: Math.round(sota * s.mult),
+          nextIn: 100 + i * 60 + Math.random() * 60, rumored: false
+        }));
+      }
+      state.rivalModels.forEach((m, i) => {
+        const spec = RIVAL_MODEL_SPECS[i];
+        if (!(m.iq >= sota * 0.6)) m.iq = Math.round(sota * spec.mult);
+        if (!m.name) m.name = `${spec.base}-${m.version || 1}`;
+        if (!(m.nextIn > -1)) m.nextIn = rivalLaunchInterval();
+      });
+    }
+
+    function playerArenaRank() {
+      const me = getFrontierArenaLeaderboard().find(x => x.isPlayer);
+      return me ? me.rank : 6;
+    }
+
+    function rivalLaunch(m, spec) {
+      const before = playerArenaRank();
+      const sota = Math.max(12, state.industrySotaIQ);
+      m.name = rivalNextName(spec, m);
+      m.version = (m.version || 1) + 1;
+      m.iq = Math.round(Math.max(m.iq * 1.02, sota * (spec.mult - 0.05 + Math.random() * 0.14)));
+      m.nextIn = rivalLaunchInterval();
+      m.rumored = false;
+      const arena = getFrontierArenaLeaderboard();
+      const theirs = arena.find(r => r.lab === spec.lab);
+      const after = arena.find(r => r.isPlayer).rank;
+      if (before === 1 && after > 1) {
+        state.hype = Math.max(0, state.hype - 6);
+        Sound.alert();
+        spawnOrb(`${spec.lab.toUpperCase()} TOOK #1!`, spec.color, 0.5, 0.3);
+        addLog(`DETHRONED: ${spec.lab} launched ${m.name} and took #1 on Frontier Arena. ${state.flagshipName || 'Your model'} drops to #${after} (-6% Hype). Ship something better!`, 'warn');
+      } else if (theirs && theirs.rank === 1) {
+        addLog(`${spec.lab} launched ${m.name}: new #1 on Frontier Arena (${theirs.elo} ELO). You are #${after}.`, 'warn');
+      } else {
+        addLog(`${spec.lab} launched ${m.name} (#${theirs ? theirs.rank : '?'} on Arena · ${theirs ? theirs.elo : '?'} ELO). You are #${after}.`, 'info');
+      }
+    }
+
+    function tickRivalModels(dt) {
+      if (state.paused || state.gameOver) return;
+      ensureRivalModels();
+      state.rivalModels.forEach((m, i) => {
+        const spec = RIVAL_MODEL_SPECS[i];
+        m.nextIn -= dt;
+        if (!m.rumored && m.nextIn <= 40) {
+          m.rumored = true;
+          addLog(`RUMOR: ${spec.lab} is about to drop ${rivalNextName(spec, m)} (~40s). Launch first, or beat it.`, 'info');
+        }
+        if (m.nextIn <= 0) rivalLaunch(m, spec);
+      });
+    }
+
+    // ---------- LAUNCH DAY: KEYNOTE GAMBLE, LIVE SHOW, REACTION FEED & ARENA REVEAL ----------
+    function getKeynoteOdds(ctx) {
       const beatsSota = ctx.finalIQ >= state.industrySotaIQ;
-      const safeForKeynote = state.stage === 1 || state.safety >= 55;
-      const keynoteSafe = !ctx.isWrapperFlop && beatsSota && safeForKeynote;
+      let p = beatsSota ? 0.82 : 0.38;
+      if (ctx.isWrapperFlop) p = Math.min(p, 0.20);
+      if (state.stage >= 2 && state.safety < 55) p *= 0.60;
+      p += ((ctx.tr.har || 30) - 30) * 0.004; // harness & product polish makes live demos smoother
+      if (state.staff.tomas) p += 0.06;
+      return clamp(p, 0.05, 0.95);
+    }
+
+    function getAdlibOdds() {
+      return clamp(0.30 + (state.hype || 0) / 250 + (state.staff.mira ? 0.12 : 0) + (state.staff.dan ? 0.08 : 0), 0.15, 0.80);
+    }
+
+    // Timed sequences inside the modal. closeModal() stops any running sequence.
+    let launchSeq = null;
+    function seqStop() { if (launchSeq) { launchSeq.timers.forEach(clearTimeout); launchSeq = null; } }
+    function seqStart() { seqStop(); launchSeq = { timers: [] }; return launchSeq; }
+    function seqAt(seq, ms, fn) { seq.timers.push(setTimeout(() => { if (launchSeq === seq) fn(); }, ms)); }
+
+    function openLaunchDayModal(ctx) {
+      const odds = getKeynoteOdds(ctx);
+      const oddsPct = Math.round(odds * 100);
+      const oddsCol = odds >= 0.6 ? 'var(--success)' : (odds >= 0.35 ? 'var(--warning)' : 'var(--error)');
+      const reasons = [ctx.finalIQ >= state.industrySotaIQ ? 'Beats Industry SOTA' : 'Below Industry SOTA'];
+      if (ctx.isWrapperFlop) reasons.push('tiny gain (wrapper risk)');
+      if (state.stage >= 2 && state.safety < 55) reasons.push('Safety < 55%');
+      if ((ctx.tr.har || 30) !== 30) reasons.push(`Harness focus ${ctx.tr.har > 30 ? '+' : ''}${Math.round(((ctx.tr.har || 30) - 30) * 0.4)}%`);
+      if (state.staff.tomas) reasons.push('Tomas K. on stage +6%');
       const customHTML = `
         <div class="subpanel p-3 space-y-2">
           <div class="flex items-center justify-between gap-2 text-xs">
@@ -1652,13 +1908,16 @@
           </div>
           <input id="launch-name-input" type="text" maxlength="24" value="${ctx.suggestedName}"
                  class="w-full rounded-md px-2.5 py-1.5 text-sm font-bold font-mono bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
-          <div class="text-xs text-[var(--muted-foreground)]">
-            ${ctx.isWrapperFlop
-              ? 'Warning: Gain < +12% — critics will roast this as a Wrapper Flop! Avoid a Live Keynote!'
-              : (keynoteSafe
-                ? 'Beats Industry SOTA & Safety check! A Live Keynote Demo triggers a +35% Viral API Surge.'
-                : 'Caution: Below SOTA or Safety < 55% — Live Keynote risks an on-stage hallucination disaster!')}
+        </div>
+        <div class="subpanel p-3 space-y-1.5">
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <span class="text-[var(--muted-foreground)] font-semibold uppercase tracking-wider">Live Keynote Odds</span>
+            <span class="font-mono font-bold" style="color:${oddsCol};">${oddsPct}% the demo lands</span>
           </div>
+          <div class="progress-track" style="height:6px;"><div class="progress-fill" style="width:${oddsPct}%; background:${oddsCol};"></div></div>
+          <div class="text-xs text-[var(--muted-foreground)]">${reasons.join(' · ')}. If the demo stalls you get one chance to save it on stage.</div>
+          ${ctx.tr.contaminated ? `<div class="text-xs font-semibold" style="color:var(--error);">Your scores include leaked test data: 45% chance of a contamination scandal at launch.</div>` : ''}
+          ${ctx.isWrapperFlop ? `<div class="text-xs font-semibold" style="color:var(--error);">Gain under +12%: critics will call this a Wrapper Flop whatever you do.</div>` : ''}
         </div>
       `;
 
@@ -1669,10 +1928,8 @@
         customHTML,
         actions: [
           {
-            label: keynoteSafe
-              ? 'Live Keynote Demo (Beats SOTA! +40% Cash & 25s +35% API Surge)'
-              : 'Live Keynote Demo (HIGH RISK — Hallucination Disaster if < SOTA / Unsafe!)',
-            style: keynoteSafe ? 'btn-success' : 'btn-danger',
+            label: `Live Keynote Demo (${oddsPct}% to land · +40% Cash & API Surge · a stall can go very wrong)`,
+            style: odds >= 0.6 ? 'btn-success' : (odds >= 0.35 ? 'btn-warning' : 'btn-danger'),
             fn: () => resolveModelLaunch('keynote')
           },
           {
@@ -1699,7 +1956,118 @@
       const inputEl = document.getElementById('launch-name-input');
       const rawName = (inputEl && inputEl.value ? inputEl.value.trim() : '') || ctx.suggestedName;
       const modelName = rawName.replace(/[<>"'`\\&]/g, '').slice(0, 24) || ctx.suggestedName;
+      if (play === 'keynote') runKeynoteShow(ctx, modelName);
+      else applyModelLaunch(ctx, modelName, play, null);
+    }
 
+    // The keynote plays out live: countdown, the demo, and (if it stalls) one on-stage choice.
+    function runKeynoteShow(ctx, modelName) {
+      const landed = Math.random() < getKeynoteOdds(ctx);
+      const crowd = state.stage === 1
+        ? '40 people at the local AI meetup · 2K watching the stream'
+        : (state.stage === 2 ? '4,000 developers in the hall · 2.1M watching the stream' : '30,000 in the arena · 180M watching worldwide');
+      const line = (text, col) => {
+        const el = document.getElementById('ks-lines');
+        if (!el) return;
+        const d = document.createElement('div');
+        d.className = 'subpanel px-3 py-2 feed-in';
+        if (col) d.style.color = col;
+        d.textContent = text;
+        el.appendChild(d);
+      };
+      const goLive = () => {
+        document.getElementById('ks-count')?.classList.add('hidden');
+        document.getElementById('ks-live')?.classList.remove('hidden');
+      };
+      const toReview = (outcome, style) => setModalActions([{ label: 'See the reaction →', style, fn: () => applyModelLaunch(ctx, modelName, 'keynote', outcome) }]);
+
+      const outcome = () => {
+        seqStop();
+        goLive();
+        if (landed) {
+          Sound.breakthrough();
+          line(`${modelName} nails every demo. The room erupts.`, 'var(--success)');
+          toReview('landed', 'btn-success');
+          return;
+        }
+        Sound.alert();
+        line(`${modelName} is stalling on stage. The spinner won't stop…`, 'var(--error)');
+        const ad = getAdlibOdds();
+        setModalActions([
+          { label: `Ad-lib & retry live (${Math.round(ad * 100)}% it works · huge if it does, disaster if not)`, style: 'btn-warning', fn: () => {
+            const ok = Math.random() < ad;
+            if (ok) { Sound.breakthrough(); line('Your joke lands, the retry works, and the save goes viral.', 'var(--success)'); }
+            else { Sound.alert(); line(`${modelName} confidently invents a benchmark result. Live. On stream.`, 'var(--error)'); }
+            toReview(ok ? 'recovered' : 'disaster', ok ? 'btn-success' : 'btn-danger');
+          }},
+          { label: 'Switch to the backup demo (safe · smaller boost)', style: 'btn-primary', fn: () => applyModelLaunch(ctx, modelName, 'keynote', 'backup') },
+          { label: 'Cut to the pre-recorded video (no disaster · no surge)', style: '', fn: () => applyModelLaunch(ctx, modelName, 'keynote', 'video') }
+        ]);
+      };
+
+      showModal({
+        kicker: `LIVE KEYNOTE · ${modelName.toUpperCase()}`,
+        title: `Unveiling ${modelName}…`,
+        body: '',
+        customHTML: `
+          <div class="subpanel p-4 text-center space-y-1.5">
+            <div id="ks-count" class="text-4xl font-black font-mono tabular">3</div>
+            <div id="ks-live" class="hidden text-sm font-black uppercase tracking-widest" style="color:var(--error);"><span class="live-dot"></span>Live</div>
+            <div class="text-xs text-[var(--muted-foreground)]">${crowd}</div>
+          </div>
+          <div id="ks-lines" class="space-y-1.5 text-sm"></div>
+        `,
+        actions: [{ label: 'Skip ▸', style: '', fn: outcome }]
+      });
+
+      const seq = seqStart();
+      const setCount = t => { const el = document.getElementById('ks-count'); if (el) el.textContent = t; };
+      Sound.click();
+      seqAt(seq, 650, () => { setCount('2'); Sound.click(); });
+      seqAt(seq, 1300, () => { setCount('1'); Sound.click(); });
+      seqAt(seq, 1950, () => { goLive(); Sound.orb(); line('Lights down. You walk on stage.'); });
+      seqAt(seq, 2800, () => line(`You type the first prompt into ${modelName}…`));
+      seqAt(seq, 3800, outcome);
+    }
+
+    function getLaunchSignups(p) {
+      const mult = p.play === 'open' ? 1.6 : (p.play === 'quiet' ? 1.0
+        : ({ landed: 2.2, recovered: 2.6, backup: 1.4, video: 0.9, disaster: 1.3 }[p.keynoteOutcome] || 1.0));
+      const scale = state.stage === 1 ? 6 : (state.stage === 2 ? 40 : 120);
+      const flop = p.ctx.isWrapperFlop ? 0.4 : 1.0;
+      const scandal = p.scandal ? 0.7 : 1.0;
+      return Math.max(12, Math.round(Math.pow(Math.max(1, p.ctx.finalIQ), 0.9) * scale * mult * flop * scandal * (0.9 + Math.random() * 0.2)));
+    }
+
+    function getLaunchFeed(p) {
+      const { ctx, modelName, rank } = p;
+      const posts = [];
+      if (p.scandal) posts.push({ handle: '@evals_watch', color: 'var(--error)', text: `Found ${modelName}'s test sets in its training data. Those scores are not real.` });
+      posts.push({ handle: '@arena_bot', color: 'var(--info)', text: `${modelName} just entered Frontier Arena. Votes are pouring in…` });
+      if (p.play === 'keynote') {
+        posts.push({ handle: '@stream_clips', color: p.isDisaster ? 'var(--error)' : 'var(--success)', text: ({
+          landed: `That live demo was the cleanest keynote in years. Clip already at 3M views.`,
+          recovered: `The ad-lib save during the ${modelName} demo is the moment of the year. Legendary.`,
+          backup: `Live demo hiccuped, the backup demo was smooth. Professional recovery.`,
+          video: `They cut to a pre-recorded video mid-keynote… what happened up there?`,
+          disaster: `Clip of ${modelName} inventing a benchmark live is at 4M views. Oof.`
+        })[p.keynoteOutcome] || 'Keynote over.' });
+      } else if (p.play === 'open') {
+        posts.push({ handle: '@weights_trending', color: 'var(--warning)', text: `${modelName} weights are #1 trending and already on 200 mirrors.` });
+      } else {
+        posts.push({ handle: '@api_changelog', color: 'var(--muted-foreground)', text: `${modelName} quietly appeared in the API model list. Devs are noticing.` });
+      }
+      posts.push({ handle: '@indie_dev', color: 'var(--foreground)', text: ctx.isWrapperFlop
+        ? `Tried ${modelName}. It's last quarter's model with a new name.`
+        : (rank <= 2 ? `Swapped our whole stack to ${modelName} this morning. It's that good.` : `${modelName} is solid. Not switching yet, but watching.`) });
+      posts.push(rank === 1 && !p.isDisaster && !ctx.isWrapperFlop
+        ? { handle: '@vc_partner', color: 'var(--success)', text: 'Called it. This lab is the one to watch. Term sheets incoming.' }
+        : { handle: '@ai_skeptic', color: 'var(--muted-foreground)', text: (p.isDisaster || ctx.isWrapperFlop) ? 'Told you. Benchmarks are vibes and demos are theatre.' : `#${rank} is fine. Wake me up when it can do my taxes.` });
+      posts.push({ handle: '@rival_watch', color: 'var(--warning)', text: p.reaction });
+      return posts;
+    }
+
+    function applyModelLaunch(ctx, modelName, play, keynoteOutcome) {
       state.bestIQ = Math.max(state.bestIQ, ctx.finalIQ);
       state.flagshipName = modelName;
       state.modelsShipped += 1;
@@ -1711,8 +2079,8 @@
         addLog(`INTELLIGENCE MILESTONE: Reached ${newTier.code} · ${newTier.name} (~${newTier.params} params)!`, 'good');
       }
 
-      const beatsSota = ctx.finalIQ >= state.industrySotaIQ;
-      const isDisaster = play === 'keynote' && (ctx.isWrapperFlop || !beatsSota || (state.stage >= 2 && state.safety < 55));
+      const isDisaster = play === 'keynote' && keynoteOutcome === 'disaster';
+      const ko = keynoteOutcome || 'landed';
 
       let launchCash = 0, bonusRP = 0, headline = '', headlineCol = 'var(--success)';
       if (ctx.isWrapperFlop) {
@@ -1739,16 +2107,30 @@
         addLog(`KEYNOTE DISASTER: ${modelName} hallucinated during live demo! (-12% Board, -10% Trust).`, 'warn');
       } else {
         const leapMult = ctx.isBreakthrough ? 1.75 : 1.0;
-        const playCashMult = play === 'keynote' ? 1.40 : (play === 'open' ? 0.62 : 1.0);
+        const keynoteMult = { landed: 1.40, recovered: 1.50, backup: 1.15, video: 1.0 }[ko] || 1.0;
+        const playCashMult = play === 'keynote' ? keynoteMult : (play === 'open' ? 0.62 : 1.0);
         launchCash = Math.round((state.stage === 1 ? ctx.finalIQ * 75 : getRevenueRate() * (ctx.avgNorm >= 0.72 ? 7 : 4.5)) * leapMult * playCashMult);
         bonusRP = Math.round((14 + Math.pow(ctx.finalIQ, 0.52) * 2.5) * leapMult) + (play === 'open' ? (state.stage === 1 ? 35 : (state.stage === 2 ? 420 : 2800)) : 0);
         state.cash += launchCash; state.totalEarned += launchCash; state.rp += bonusRP;
 
         if (play === 'keynote') {
-          state.keynoteSurge = 25;
-          state.hype = clamp(state.hype + 22, 0, 100);
-          if (state.stage >= 2) state.boardConfidence = clamp(state.boardConfidence + 10, 0, 100);
-          headline = `VIRAL KEYNOTE! +${fmtCash(launchCash)}, +22% Hype & 25s +35% API Demand Surge!`;
+          if (ko === 'landed' || ko === 'recovered') {
+            const hypeGain = ko === 'recovered' ? 28 : 22;
+            state.keynoteSurge = ko === 'recovered' ? 35 : 25;
+            state.hype = clamp(state.hype + hypeGain, 0, 100);
+            if (state.stage >= 2) state.boardConfidence = clamp(state.boardConfidence + 10, 0, 100);
+            headline = ko === 'recovered'
+              ? `LEGENDARY SAVE! The ad-lib went viral: +${fmtCash(launchCash)}, +${hypeGain}% Hype & 35s +35% API Surge!`
+              : `VIRAL KEYNOTE! +${fmtCash(launchCash)}, +22% Hype & 25s +35% API Demand Surge!`;
+          } else if (ko === 'backup') {
+            state.hype = clamp(state.hype + 8, 0, 100);
+            if (state.stage >= 2) state.boardConfidence = clamp(state.boardConfidence + 4, 0, 100);
+            headline = `SOLID RECOVERY: the backup demo worked. +${fmtCash(launchCash)} & +8% Hype.`;
+          } else {
+            state.hype = Math.max(0, state.hype - 4);
+            headline = `AWKWARD CUT TO VIDEO: no disaster, no surge. +${fmtCash(launchCash)}.`;
+            headlineCol = 'var(--warning)';
+          }
         } else if (play === 'open') {
           state.publicTrust = clamp(state.publicTrust + (state.stage === 1 ? 10 : 15), 0, 100);
           if (state.stage >= 2) state.industrySotaIQ = Math.max(12, Math.round(state.industrySotaIQ * 0.94));
@@ -1773,8 +2155,20 @@
           }
         }
         Sound.breakthrough();
-        spawnOrb(`${play === 'keynote' ? 'VIRAL KEYNOTE' : 'LAUNCHED'}: ${modelName}!`, '#22c55e', 0.44, 0.28);
+        spawnOrb(`${play === 'keynote' && (ko === 'landed' || ko === 'recovered') ? 'VIRAL KEYNOTE' : 'LAUNCHED'}: ${modelName}!`, '#22c55e', 0.44, 0.28);
         addLog(`Launched ${modelName} (IQ ${fmtNum(ctx.finalIQ)}, +${ctx.gainPct.toFixed(0)}%, ${ctx.avgDisplay}) — ${headline}`, 'good');
+      }
+
+      // Ignoring leaked test data during training can blow up on launch day.
+      let scandal = false;
+      if (ctx.tr.contaminated && Math.random() < 0.45) {
+        scandal = true;
+        state.publicTrust = clamp(state.publicTrust - 12, 0, 100);
+        state.hype = Math.max(0, state.hype - 10);
+        if (state.stage >= 2) state.boardConfidence = clamp(state.boardConfidence - 6, 0, 100);
+        headline += ' · CONTAMINATION SCANDAL (-12% Trust, -10% Hype)';
+        headlineCol = 'var(--error)';
+        addLog(`CONTAMINATION SCANDAL: researchers found ${modelName}'s test sets in its training data (-12% Trust, -10% Hype).`, 'warn');
       }
 
       const arena = getFrontierArenaLeaderboard({ name: modelName, iq: state.bestIQ });
@@ -1790,11 +2184,26 @@
       state.arenaHistory.unshift({ name: modelName, iq: ctx.finalIQ, elo: iqToElo(ctx.finalIQ), rank, play });
       if (state.arenaHistory.length > 8) state.arenaHistory.pop();
 
-      const revealHTML = `
-        <div class="subpanel p-2.5 text-xs font-semibold" style="color:${headlineCol}; border-color:${headlineCol};">
-          ${headline}
+      showLaunchReview({ ctx, modelName, play, keynoteOutcome, isDisaster, scandal, rank, arena, playerEntry, headline, headlineCol, reaction });
+    }
+
+    // Launch review plays out: sign-up counter, critic cards, reaction feed, then the Arena from #6 up to you.
+    function showLaunchReview(p) {
+      const { ctx, modelName, rank, arena } = p;
+      const isCrown = rank === 1 && !p.isDisaster && !ctx.isWrapperFlop;
+      const feed = getLaunchFeed(p);
+      const signups = getLaunchSignups(p);
+      const finalTitle = isCrown
+        ? `#1 ON FRONTIER ARENA — ${modelName} Takes the Crown!`
+        : `${modelName} Ranked #${rank} on Frontier Arena (${ctx.avgDisplay})`;
+
+      const customHTML = `
+        <div class="subpanel p-2.5 text-xs font-semibold" style="color:${p.headlineCol}; border-color:${p.headlineCol};">${p.headline}</div>
+        <div class="subpanel px-3 py-2 flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">${state.stage === 1 ? 'GitHub Stars (24h)' : 'API Sign-ups (24h)'}</span>
+          <span id="lr-counter" class="text-xl font-black font-mono tabular">0</span>
         </div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" id="critic-cards-grid">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
           ${ctx.scores.map((sc, idx) => `
             <div class="subpanel p-2 text-center transition-all duration-200" id="critic-card-${idx}" style="opacity:0; transform:translateY(6px);">
               <div class="text-[11px] text-[var(--muted-foreground)] truncate">${sc.label}</div>
@@ -1804,48 +2213,95 @@
           `).join('')}
         </div>
         <div class="subpanel p-2.5 space-y-1.5">
+          <div class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Reactions</div>
+          <div id="lr-feed" class="space-y-1.5"></div>
+        </div>
+        <div class="subpanel p-2.5 space-y-1.5">
           <div class="flex items-center justify-between text-xs">
             <span class="font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Live Frontier Arena Leaderboard</span>
-            <span class="font-mono font-bold" style="color:${rank === 1 ? 'var(--success)' : 'var(--primary)'};">YOU: #${rank} (${playerEntry.elo} ELO)</span>
+            <span id="lr-rank" class="font-mono font-bold text-[var(--muted-foreground)]">Counting votes…</span>
           </div>
           <div class="space-y-1">
-            ${arena.map(r => `
-              <div class="flex items-center justify-between text-xs px-2 py-1 rounded ${r.isPlayer ? 'font-bold' : ''}"
-                   style="background:${r.isPlayer ? 'var(--secondary)' : 'transparent'};">
+            ${arena.map((r, idx) => `
+              <div id="lr-row-${idx}" class="arena-row flex items-center justify-between text-xs px-2 py-1 rounded ${r.isPlayer ? 'font-bold' : ''}"
+                   style="opacity:0; transform:translateX(-8px); background:${r.isPlayer ? 'var(--secondary)' : 'transparent'}; ${r.isPlayer ? 'outline:1px solid var(--primary);' : ''}">
                 <div class="flex items-center gap-2 min-w-0">
                   <span class="font-mono w-5 text-[var(--muted-foreground)]">#${r.rank}</span>
                   <span class="w-2 h-2 rounded-full shrink-0" style="background:${r.color};"></span>
                   <span class="truncate">${r.model}</span>
                   <span class="text-[var(--muted-foreground)] text-[11px] truncate">(${r.lab})</span>
+                  ${r.isPlayer ? '<span class="text-[10px] font-black px-1 rounded" style="background:var(--primary); color:var(--primary-foreground);">NEW</span>' : ''}
                 </div>
                 <span class="font-mono tabular shrink-0">${r.elo} ELO</span>
               </div>
             `).join('')}
           </div>
         </div>
-        <div class="text-xs italic text-[var(--muted-foreground)] px-1">"${reaction}"</div>
       `;
 
+      let feedShown = 0, rowsShown = 0, done = false;
+      const showCard = idx => { const el = document.getElementById(`critic-card-${idx}`); if (el) { el.style.opacity = '1'; el.style.transform = 'translateY(0)'; } };
+      const setCounter = v => { const el = document.getElementById('lr-counter'); if (el) el.textContent = fmtNum(Math.round(v)); };
+      const addPost = () => {
+        const post = feed[feedShown++];
+        const el = document.getElementById('lr-feed');
+        if (!post || !el) return;
+        const row = document.createElement('div');
+        row.className = 'flex gap-2 text-xs feed-in';
+        const who = document.createElement('span');
+        who.className = 'font-mono font-bold shrink-0';
+        who.style.color = post.color;
+        who.textContent = post.handle;
+        const txt = document.createElement('span');
+        txt.textContent = post.text;
+        row.append(who, txt);
+        el.appendChild(row);
+      };
+      const crown = () => {
+        Sound.breakthrough();
+        const card = document.getElementById('modal-card');
+        if (card) { card.classList.remove('launch-flash'); void card.offsetWidth; card.classList.add('launch-flash'); }
+      };
+      const showRow = (silent) => {
+        const idx = arena.length - 1 - rowsShown++; // bottom of the table first
+        const el = document.getElementById(`lr-row-${idx}`);
+        if (el) { el.style.opacity = '1'; el.style.transform = 'translateX(0)'; }
+        if (!silent && arena[idx]) {
+          if (arena[idx].isPlayer) { if (isCrown) crown(); else Sound.orb(); }
+          else Sound.click();
+        }
+      };
+      const finish = () => {
+        if (done) return;
+        done = true;
+        seqStop();
+        ctx.scores.forEach((_, idx) => showCard(idx));
+        setCounter(signups);
+        while (feedShown < feed.length) addPost();
+        const playerWasShown = rowsShown > arena.length - 1 - arena.findIndex(r => r.isPlayer);
+        while (rowsShown < arena.length) showRow(true);
+        if (!playerWasShown) { if (isCrown) crown(); }
+        const rankEl = document.getElementById('lr-rank');
+        if (rankEl) { rankEl.textContent = `YOU: #${rank} (${p.playerEntry.elo} ELO)`; rankEl.style.color = rank === 1 ? 'var(--success)' : 'var(--primary)'; }
+        document.getElementById('modal-title').textContent = finalTitle;
+        setModalActions([{ label: 'Continue Building →', style: 'btn-primary', fn: () => closeModal() }]);
+      };
+
       showModal({
-        kicker: `LAUNCH REVIEW · ${modelName.toUpperCase()}`,
-        title: rank === 1 && !isDisaster && !ctx.isWrapperFlop
-          ? `#1 ON FRONTIER ARENA — ${modelName} Takes the Crown!`
-          : `${modelName} Ranked #${rank} on Frontier Arena (${ctx.avgDisplay})`,
+        kicker: `LAUNCH DAY · ${modelName.toUpperCase()}`,
+        title: `${modelName} is live. Waiting on the Arena…`,
         body: '',
-        customHTML: revealHTML,
-        actions: [{ label: 'Continue Building →', style: 'btn-primary', fn: () => closeModal() }]
+        customHTML,
+        actions: [{ label: 'Skip ▸', style: '', fn: finish }]
       });
 
-      ctx.scores.forEach((_, idx) => {
-        setTimeout(() => {
-          const el = document.getElementById(`critic-card-${idx}`);
-          if (el) {
-            el.style.opacity = '1';
-            el.style.transform = 'translateY(0)';
-            Sound.orb();
-          }
-        }, 120 + idx * 220);
-      });
+      const seq = seqStart();
+      for (let i = 1; i <= 24; i++) seqAt(seq, i * 70, () => setCounter(signups * (1 - Math.pow(1 - i / 24, 3))));
+      ctx.scores.forEach((_, idx) => seqAt(seq, 200 + idx * 220, () => { showCard(idx); Sound.orb(); }));
+      feed.forEach((_, i) => seqAt(seq, 1100 + i * 480, addPost));
+      const arenaStart = 1300 + feed.length * 480;
+      arena.forEach((_, i) => seqAt(seq, arenaStart + i * 300, () => showRow(false)));
+      seqAt(seq, arenaStart + arena.length * 300 + 250, finish);
     }
 
     function raiseEmergencyVC() {
@@ -2497,6 +2953,11 @@
       const customEl = document.getElementById('modal-custom');
       if (customHTML) { customEl.innerHTML = customHTML; customEl.classList.remove('hidden'); }
       else { customEl.innerHTML = ''; customEl.classList.add('hidden'); }
+      setModalActions(actions || []);
+      document.getElementById('modal-backdrop').classList.remove('hidden');
+    }
+
+    function setModalActions(actions) {
       const actEl = document.getElementById('modal-actions');
       actEl.innerHTML = '';
       actions.forEach(a => {
@@ -2506,10 +2967,14 @@
         b.onclick = a.fn;
         actEl.appendChild(b);
       });
-      document.getElementById('modal-backdrop').classList.remove('hidden');
+    }
+
+    function isModalOpen() {
+      return !document.getElementById('modal-backdrop').classList.contains('hidden');
     }
 
     function closeModal() {
+      seqStop();
       document.getElementById('modal-backdrop').classList.add('hidden');
       const customEl = document.getElementById('modal-custom');
       if (customEl) { customEl.innerHTML = ''; customEl.classList.add('hidden'); }
@@ -2759,30 +3224,21 @@
           if (tr.lossHistory.length > 48) tr.lossHistory.shift();
         }
 
-        // Single engineering stability check at 55% progress
-        if (!tr.stabilityChecked && pct >= 0.55) {
+        // Engineering stability check at 55%: a failure is now a Loss Spike you respond to
+        if (!tr.stabilityChecked && pct >= 0.55 && !isModalOpen()) {
           tr.stabilityChecked = true;
-          if (Math.random() > tr.stability) {
-            // Training diverged due to under-engineered cooling/kernels/brand reliability!
-            if (state.techs.checkpointing) {
-              const refund = Math.round(tr.upfrontCost * 0.65);
-              state.cash += refund;
-              state.training = null;
-              Sound.alert();
-              spawnOrb('DIVERGED (CHECKPOINT SAVED 65%)', '#f59e0b', 0.42, 0.30);
-              addLog(`TRAINING DIVERGED: ${tr.name} failed stability (${Math.round(tr.stability * 100)}%). Elastic Checkpointing refunded ${fmtCash(refund)}!`, 'warn');
-            } else {
-              state.training = null;
-              Sound.alert();
-              spawnOrb('RUN DIVERGED (NaN)!', '#ef4444', 0.42, 0.30);
-              addLog(`GRADIENT DIVERGENCE: ${tr.name} collapsed at ${Math.round(tr.stability * 100)}% Stability! Upgrade cooling, Intex/Nvidio, Kernel Devs, or Checkpointing.`, 'warn');
-            }
-            renderAll();
-          }
+          if (Math.random() > tr.stability) openTrainingIncident('spike');
+        }
+        // Random mid-run incident (at most one per run)
+        if (state.training && tr.incidentAt && !tr.incidentDone && pct >= tr.incidentAt && !isModalOpen()) {
+          tr.incidentDone = true;
+          openTrainingIncident(['node', 'contam', 'emergent'][Math.floor(Math.random() * 3)]);
         }
 
-        if (state.training && state.training.progress >= state.training.duration) finishTrainingRun();
+        if (state.training && !state.paused && state.training.progress >= state.training.duration) finishTrainingRun();
       }
+
+      tickRivalModels(dt);
 
       // Stage 2 & 3 Governance, Solvency & Strategic Office Moments
       if (state.stage >= 2) {
