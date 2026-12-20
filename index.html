@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Scaling Law v2 — AI Tycoon Incremental Prototype</title>
-  <meta name="description" content="Playable 3-stage AI tycoon incremental prototype with Red Queen SOTA decay, high-stakes training gambles, multi-brand silicon, 16 playful AI legends, lab charters, and 30+ world events." />
+  <title>SCALING LAW v4 — 10-Hour AI Tycoon Incremental</title>
+  <meta name="description" content="Playable 10-hour 3-stage AI tycoon incremental game with Engineering Stability, Data Wall, Red Queen SOTA, multi-brand silicon, 16 AI legends, lab charters, autosave, and 3D Earth hyperscale race." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Ctext x='16' y='22' font-family='sans-serif' font-size='15' font-weight='900' text-anchor='middle' fill='white'%3ESL%3C/text%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
-    <style id="standalone-theme">
+  <style id="standalone-theme">
     :root {
       --background: #0d1117; --foreground: #e6edf3;
       --card: #161b22; --card-foreground: #e6edf3; --card-border: #30363d;
@@ -33,6 +33,7 @@
   </style>
   <style>
     * { box-sizing: border-box; }
+    .hidden { display: none !important; }
     body {
       background: var(--background);
       color: var(--foreground);
@@ -167,8 +168,8 @@
 
       <!-- CONTROLS -->
       <div class="flex items-center gap-1 shrink-0">
-        <button id="btn-speed" class="btn font-mono tabular" title="Simulation speed">1× Speed</button>
-        <button id="btn-theme" class="btn" title="Toggle light/dark theme">Light</button>
+        <button id="btn-speed" class="btn font-mono tabular" title="Simulation speed (1× / 2× / 4×)">1× Speed</button>
+        <button id="btn-save" class="btn" title="Save, export, or import your 10-hour run">Save</button>
         <button id="btn-mute" class="btn" title="Toggle Web Audio chimes">SFX On</button>
         <button id="btn-reset" class="btn" title="Reset run">Reset</button>
       </div>
@@ -216,37 +217,25 @@
             </div>
           </div>
 
+          <!-- STAGE 3 LIVE GLOBAL FLASHPOINT BAR (NON-OVERLAPPING) -->
+          <div id="flashpoint-banner"
+               class="hidden px-3 py-2 border-b flex items-center justify-between gap-2 text-xs pop-in"
+               style="border-color: var(--warning); background: rgba(245,158,11,0.12);">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 font-bold">
+                <span class="px-1.5 py-0.5 rounded font-mono" style="background: var(--warning); color: #111;">FLASHPOINT</span>
+                <span id="fp-title" class="truncate">Live Auction</span>
+                <span id="fp-timer" class="font-mono tabular" style="color: var(--error);">25.0s</span>
+              </div>
+              <div id="fp-desc" class="text-[var(--muted-foreground)] truncate"></div>
+            </div>
+            <button id="btn-fp-act" class="btn btn-warning shrink-0 font-mono" onclick="actOnFlashpoint()">Outbid</button>
+          </div>
+
           <div class="relative w-full" style="height: 320px;">
             <canvas id="scene-canvas" class="w-full h-full block cursor-pointer"></canvas>
 
-            <!-- OVERLAY: LOSS SPIKE COLLAPSE COUNTDOWN -->
-            <button id="btn-loss-spike"
-                    class="hidden absolute top-2.5 left-2.5 btn btn-danger shadow-md pop-in z-10">
-              LOSS SPIKE! Stabilize in 10.0s or Run Collapses!
-            </button>
-
-            <!-- OVERLAY: STAGE 1 SPARKING BREAKER TRIAGE -->
-            <button id="btn-breaker-spark"
-                    class="hidden absolute top-11 left-2.5 btn btn-warning shadow-md pop-in z-10 font-mono">
-              BREAKER SPARKING! Reset (8.0s)
-            </button>
-
-            <!-- OVERLAY: STAGE 3 LIVE GLOBAL FLASHPOINT BANNER -->
-            <div id="flashpoint-banner"
-                 class="hidden absolute top-2.5 left-2.5 right-2.5 panel px-3 py-2 flex items-center justify-between gap-2 shadow-lg pop-in z-20"
-                 style="border-color: var(--warning); background: var(--card);">
-              <div class="min-w-0">
-                <div class="flex items-center gap-1.5 text-xs font-bold">
-                  <span class="px-1.5 py-0.5 rounded font-mono" style="background: var(--warning); color: #111;">FLASHPOINT</span>
-                  <span id="fp-title" class="truncate">Live Auction</span>
-                  <span id="fp-timer" class="font-mono tabular" style="color: var(--error);">15.0s</span>
-                </div>
-                <div id="fp-desc" class="text-xs text-[var(--muted-foreground)] truncate"></div>
-              </div>
-              <button id="btn-fp-act" class="btn btn-warning shrink-0 font-mono" onclick="actOnFlashpoint()">Outbid</button>
-            </div>
-
-            <!-- OVERLAY: HEAT / BREAKER / INSOLVENCY WARNING -->
+            <!-- OVERLAY: HEAT / POWER / INSOLVENCY STATUS -->
             <div id="scene-warning"
                  class="hidden absolute top-2.5 right-2.5 px-2.5 py-1 rounded-lg text-xs font-semibold shadow-sm z-10"
                  style="background: var(--error); color: #fff;">
@@ -254,28 +243,21 @@
 
             <!-- OVERLAY: LIVE LOSS CURVE MINI-PANEL -->
             <div id="loss-overlay"
-                 class="hidden absolute bottom-2.5 left-2.5 subpanel px-2.5 py-1.5 w-[212px] shadow-sm z-10">
+                 class="hidden absolute bottom-2.5 left-2.5 subpanel px-2.5 py-1.5 w-[224px] shadow-sm z-10">
               <div class="flex items-center justify-between text-xs mb-1">
                 <span id="loss-model-name" class="font-bold truncate">Training...</span>
                 <span id="loss-val" class="font-mono tabular text-[var(--muted-foreground)]">loss 2.40</span>
               </div>
-              <canvas id="loss-canvas" width="188" height="36" class="w-full block"></canvas>
+              <canvas id="loss-canvas" width="200" height="36" class="w-full block"></canvas>
               <div class="progress-track mt-1">
                 <div id="loss-progress" class="progress-fill" style="width: 0%; background: var(--primary);"></div>
               </div>
             </div>
 
-            <!-- OVERLAY: STAGE 1 GPU OVERCLOCK PILL -->
-            <button id="btn-gpu-overclock"
-                    class="hidden absolute bottom-2.5 right-2.5 btn shadow-sm font-mono z-10"
-                    title="Click GPU rig or here: +40% FLOPs for 18s (raises heat risk)">
-              Overclock GPU (+40%)
-            </button>
-
-            <!-- OVERLAY: STAGE 2 HQ SPEECH BUBBLE QUICK-ACTION -->
+            <!-- OVERLAY: STAGE 2 HQ STRATEGIC OFFICE MOMENT -->
             <button id="btn-hq-bubble"
                     class="hidden absolute bottom-2.5 right-2.5 btn btn-warning shadow-md pop-in font-mono z-10">
-              Office Alert!
+              Office Moment
             </button>
 
             <!-- OVERLAY: STAGE 3 GLOBE HINT -->
@@ -308,9 +290,9 @@
                 <label class="text-xs text-[var(--muted-foreground)] space-y-0.5 block min-w-0">
                   Dataset Prep
                   <select id="sel-dataset" class="w-full rounded-md px-2 py-1 text-xs bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]">
-                    <option value="public">Web Crawl ($250)</option>
-                    <option value="curated">Wiki+Books ($1.4K)</option>
-                    <option value="code">Code+ArXiv ($8.5K)</option>
+                    <option value="public">Web Crawl ($350)</option>
+                    <option value="curated">Wiki+Books ($2.4K)</option>
+                    <option value="code">Code+ArXiv ($14K)</option>
                   </select>
                 </label>
               </div>
@@ -569,116 +551,120 @@
 
     const HARDWARE_ITEMS = [
       // Stage 1: Bedroom (Uses Room Slots!)
-      { id: 'gpu_1080', stage: 1, brandable: true, slots: 1, name: 'Consumer GPU', desc: 'Single-card ML accelerator', baseCost: 1100, mult: 1.18, tf: 12, kw: 0.28, burn: 4, max: 14 },
-      { id: 'rig_frame', stage: 1, brandable: true, slots: 2, name: 'Multi-GPU Open Rig (4×)', desc: '4-card open-air training rig', baseCost: 6200, mult: 1.20, tf: 55, kw: 1.1, burn: 20, max: 8 },
-      { id: 'workstation', stage: 1, brandable: true, slots: 2, name: 'Extra PC Workstation', desc: 'Compute node (+12% RP/s)', baseCost: 22000, mult: 1.22, tf: 130, kw: 1.6, burn: 48, rpBoost: 0.12, max: 6 },
-      { id: 'gpu_3090', stage: 1, brandable: true, slots: 3, name: 'Prosumer 8-GPU Cluster', desc: 'High-VRAM bedroom cluster', baseCost: 64000, mult: 1.24, tf: 410, kw: 2.5, burn: 115, reqTech: 'transformers', max: 6 },
-      { id: 'room_shelf', stage: 1, brandable: false, name: 'Wire Racks & Spare Room', desc: '+5 Physical Bedroom Slots (Adds +$180/mo Rent)', baseCost: 5500, mult: 2.6, tf: 0, slotCap: 5, rentAdd: 180, burn: 0, max: 3 },
-      { id: 'ac_unit', stage: 1, brandable: false, name: 'Window AC & Ducting', desc: '+3.2 kW cooling & heat headroom', baseCost: 2800, mult: 1.55, tf: 0, kwCap: 3.2, burn: 11, max: 5 },
-      { id: 'breaker_240', stage: 1, brandable: false, name: '240V Electrician Rewire', desc: '+11 kW house circuit breaker', baseCost: 24000, mult: 1.85, tf: 0, kwCap: 11, burn: 32, max: 3 },
+      { id: 'gpu_1080', stage: 1, brandable: true, slots: 1, name: 'Consumer GPU', desc: 'Single-card ML accelerator', baseCost: 1400, mult: 1.25, tf: 12, kw: 0.30, burn: 2.2, max: 14 },
+      { id: 'rig_frame', stage: 1, brandable: true, slots: 2, name: 'Multi-GPU Open Rig (4×)', desc: '4-card open-air training rig', baseCost: 8500, mult: 1.27, tf: 55, kw: 1.15, burn: 11, max: 8 },
+      { id: 'workstation', stage: 1, brandable: true, slots: 2, name: 'Dual-Xeon Workstation', desc: 'Compute node (+10% RP/s)', baseCost: 34000, mult: 1.28, tf: 135, kw: 1.7, burn: 28, rpBoost: 0.10, max: 6 },
+      { id: 'gpu_3090', stage: 1, brandable: true, slots: 3, name: 'Prosumer 8-GPU Cluster', desc: 'High-VRAM bedroom cluster', baseCost: 115000, mult: 1.30, tf: 420, kw: 2.8, burn: 75, reqTech: 'transformers', max: 6 },
+      { id: 'room_shelf', stage: 1, brandable: false, name: 'Wire Racks & Spare Room', desc: '+5 Physical Bedroom Slots (+$340/mo Rent)', baseCost: 7500, mult: 2.8, tf: 0, slotCap: 5, rentAdd: 340, burn: 0, max: 3 },
+      { id: 'ac_unit', stage: 1, brandable: false, name: 'Window AC & Ducting', desc: '+3.0 kW cooling & stability headroom', baseCost: 3600, mult: 1.65, tf: 0, kwCap: 3.0, burn: 6, max: 5 },
+      { id: 'breaker_240', stage: 1, brandable: false, name: '240V Electrician Rewire', desc: '+10 kW house circuit breaker', baseCost: 36000, mult: 1.95, tf: 0, kwCap: 10, burn: 18, max: 3 },
 
       // Stage 2: Single Data Center (Uses Rack Slots!)
-      { id: 'rack_a100', stage: 2, brandable: true, racks: 1, name: 'Gen-1 Server Rack (8-Node)', desc: 'Entry data-center rack', baseCost: 420000, mult: 1.17, tf: 4500, kw: 42, burn: 2400, max: 20 },
-      { id: 'rack_h100', stage: 2, brandable: true, racks: 1, name: 'Gen-2 Liquid-Cooled Pod', desc: 'High-density training pod', baseCost: 2400000, mult: 1.18, tf: 18000, kw: 115, burn: 9600, max: 18 },
-      { id: 'rack_b200', stage: 2, brandable: true, racks: 1, name: 'Gen-3 SuperPod Rack', desc: 'Flagship hyperscale rack', baseCost: 16000000, mult: 1.20, tf: 85000, kw: 270, burn: 42000, reqTech: 'liquid_cooling', max: 16 },
-      { id: 'dc_substation', stage: 2, brandable: false, name: 'Substation & Cooling Bay', desc: '+6 Rack Slots & +1,400 kW DC Power', baseCost: 1400000, mult: 1.78, tf: 0, kwCap: 1400, rackCap: 6, burn: 4200, max: 6 },
-      { id: 'infiniband', stage: 2, brandable: false, name: 'Optical InfiniBand Fabric', desc: '+22% cluster MFU & +15% Run Stability', baseCost: 6200000, mult: 2.2, tf: 0, mfuBoost: 0.22, stabBonus: 0.15, burn: 7500, max: 4 },
+      { id: 'rack_a100', stage: 2, brandable: true, racks: 1, name: 'Gen-1 Server Rack (8-Node)', desc: 'Entry data-center rack', baseCost: 650000, mult: 1.22, tf: 4500, kw: 45, burn: 1800, max: 20 },
+      { id: 'rack_h100', stage: 2, brandable: true, racks: 1, name: 'Gen-2 Liquid-Cooled Pod', desc: 'High-density training pod', baseCost: 4200000, mult: 1.24, tf: 18500, kw: 120, burn: 7200, max: 18 },
+      { id: 'rack_b200', stage: 2, brandable: true, racks: 1, name: 'Gen-3 SuperPod Rack', desc: 'Flagship hyperscale rack', baseCost: 28000000, mult: 1.26, tf: 88000, kw: 280, burn: 28000, reqTech: 'liquid_cooling', max: 16 },
+      { id: 'dc_substation', stage: 2, brandable: false, name: 'Substation & Cooling Bay', desc: '+6 Rack Slots & +1,400 kW DC Power', baseCost: 2400000, mult: 1.88, tf: 0, kwCap: 1400, rackCap: 6, burn: 3200, max: 6 },
+      { id: 'infiniband', stage: 2, brandable: false, name: 'Optical InfiniBand Fabric', desc: '+20% cluster MFU & +8% Run Stability', baseCost: 9500000, mult: 2.35, tf: 0, mfuBoost: 0.20, stabBonus: 0.08, burn: 5500, max: 4 },
     ];
 
     const INTEL_TIERS = [
       { idx: 0, code: 'L1', name: 'Narrow ML',          minIQ: 0,     params: '60M',   era: '2016–17 ConvNet/RNN' },
-      { idx: 1, code: 'L2', name: 'Proto-LLM',          minIQ: 28,    params: '1.5B',  era: '2018–19 GPT-1/2 Era' },
-      { idx: 2, code: 'L3', name: 'Few-Shot LLM',       minIQ: 115,   params: '175B',  era: '2020–22 GPT-3 / Chat' },
-      { idx: 3, code: 'L4', name: 'Frontier Multimodal',minIQ: 360,   params: '1.2T',  era: '2023–24 MoE Frontier' },
-      { idx: 4, code: 'L5', name: 'Reasoning Agent',    minIQ: 1050,  params: '2.5T',  era: '2024–26 RLVR / Test-Time' },
-      { idx: 5, code: 'L6', name: 'Superhuman Coder',   minIQ: 2200,  params: '6T',    era: '2027 Autonomous R&D' },
-      { idx: 6, code: 'L7', name: 'Proto-AGI',          minIQ: 8500,  params: '25T',   era: '2028–30 World Models' },
-      { idx: 7, code: 'L8', name: 'Superintelligence',  minIQ: 35000, params: '100T+', era: '2031+ Singularity' }
+      { idx: 1, code: 'L2', name: 'Proto-LLM',          minIQ: 30,    params: '1.5B',  era: '2018–19 GPT-1/2 Era' },
+      { idx: 2, code: 'L3', name: 'Few-Shot LLM',       minIQ: 125,   params: '175B',  era: '2020–22 GPT-3 / Chat' },
+      { idx: 3, code: 'L4', name: 'Frontier Multimodal',minIQ: 400,   params: '1.2T',  era: '2023–24 MoE Frontier' },
+      { idx: 4, code: 'L5', name: 'Reasoning Agent',    minIQ: 1150,  params: '2.5T',  era: '2024–26 RLVR / Test-Time' },
+      { idx: 5, code: 'L6', name: 'Superhuman Coder',   minIQ: 2400,  params: '6T',    era: '2027 Autonomous R&D' },
+      { idx: 6, code: 'L7', name: 'Proto-AGI',          minIQ: 9500,  params: '25T',   era: '2028–30 World Models' },
+      { idx: 7, code: 'L8', name: 'Superintelligence',  minIQ: 40000, params: '100T+', era: '2031+ Singularity' }
     ];
 
     const GRANTS_CATALOG = [
-      { id: 'kaggle_prize', stage: 1, name: 'Kaggle / ImageNet Bounty', desc: 'Top-3 vision/NLP competition prize.', reqText: 'IQ ≥ 18', check: () => state.bestIQ >= 18, cash: 3200, rp: 26, tokensB: 1.0 },
-      { id: 'nsf_gpu', stage: 1, name: 'NSF Academic GPU Cloud Grant', desc: 'Federal compute & research award.', reqText: 'IQ ≥ 28 (L2)', check: () => state.bestIQ >= 28, cash: 9500, rp: 65, tokensB: 8.0 },
-      { id: 'yseed_grant', stage: 1, name: 'Y-Seed Indie AI Micro-Grant', desc: 'Non-dilutive accelerator demo-day check.', reqText: 'Transformers', check: () => !!state.techs.transformers, cash: 44000, rp: 110, tokensB: 35.0 },
-      { id: 'darpa_safety', stage: 2, name: 'DARPA / National AI Safety Grant', desc: 'Non-dilutive alignment & interpretability grant.', reqText: 'Safety ≥ 68%', check: () => state.safety >= 68, cash: 6.5e6, rp: 1100, tokensB: 1800 },
-      { id: 'hyperscaler_deal', stage: 2, name: 'Hyperscaler Compute-for-Equity Deal', desc: 'Huge cloud credit + cash (costs -14% Board Independence).', reqText: 'IQ ≥ 450 (L4)', check: () => state.bestIQ >= 450, cash: 26e6, rp: 2200, tokensB: 6500, boardDelta: -14 },
-      { id: 'sovereign_pact', stage: 3, name: 'Sovereign National AI Infra Pact', desc: 'Sovereign wealth co-investment for gigawatt buildout.', reqText: 'Trust ≥ 60%', check: () => state.publicTrust >= 60, cash: 20e9, rp: 14000, chips: 15, tokensB: 45000 },
-      { id: 'science_consortium', stage: 3, name: 'Global Science & Fusion Consortium', desc: 'International grand-challenge Proto-AGI grant.', reqText: 'IQ ≥ 8.5K (L7)', check: () => state.bestIQ >= 8500, cash: 48e9, rp: 30000, tokensB: 120000 },
+      { id: 'kaggle_prize', stage: 1, name: 'Kaggle / ImageNet Bounty', desc: 'Top-3 vision/NLP competition prize.', reqText: 'IQ ≥ 18', check: () => state.bestIQ >= 18, cash: 3600, rp: 80, tokensB: 1.5 },
+      { id: 'nsf_gpu', stage: 1, name: 'NSF Academic GPU Cloud Grant', desc: 'Federal compute & research award.', reqText: 'IQ ≥ 30 (L2)', check: () => state.bestIQ >= 30, cash: 14000, rp: 220, tokensB: 12.0 },
+      { id: 'yseed_grant', stage: 1, name: 'Y-Seed Indie AI Micro-Grant', desc: 'Non-dilutive accelerator demo-day check.', reqText: 'Transformers', check: () => !!state.techs.transformers, cash: 55000, rp: 420, tokensB: 45.0 },
+      { id: 'darpa_safety', stage: 2, name: 'DARPA / National AI Safety Grant', desc: 'Non-dilutive alignment & interpretability grant.', reqText: 'Safety ≥ 68%', check: () => state.safety >= 68, cash: 9.0e6, rp: 4500, tokensB: 2800 },
+      { id: 'hyperscaler_deal', stage: 2, name: 'Hyperscaler Compute-for-Equity Deal', desc: 'Huge cloud credit + cash (costs -15% Board Independence).', reqText: 'IQ ≥ 450 (L4)', check: () => state.bestIQ >= 450, cash: 42e6, rp: 11000, tokensB: 9000, boardDelta: -15 },
+      { id: 'sovereign_pact', stage: 3, name: 'Sovereign National AI Infra Pact', desc: 'Sovereign wealth co-investment for gigawatt buildout.', reqText: 'Trust ≥ 60%', check: () => state.publicTrust >= 60, cash: 26e9, rp: 55000, chips: 18, tokensB: 60000 },
+      { id: 'science_consortium', stage: 3, name: 'Global Science & Fusion Consortium', desc: 'International grand-challenge Proto-AGI grant.', reqText: 'IQ ≥ 9.5K (L7)', check: () => state.bestIQ >= 9500, cash: 65e9, rp: 110000, tokensB: 180000 },
     ];
 
     const RESEARCH_TECHS = [
-      // Stage 1
-      { id: 'transformers', stage: 1, name: "Sergei's Transformer Paper (2017)", desc: 'Self-attention replaces RNNs (×2.5 IQ scaling, unlocks LLMs).', rpCost: 68, cashCost: 0, requiresEvent: 'sergei_paper', iqMult: 2.5, tokensB: 15 },
-      { id: 'mixed_prec', stage: 1, name: 'FP16 Mixed Precision & AdamW', desc: 'Halves VRAM footprint (+40% effective compute & +10% stability).', rpCost: 125, cashCost: 7500, effMult: 1.40, stabBonus: 0.10 },
-      { id: 'scaling_laws', stage: 1, name: 'Kaplan Empirical Scaling Laws', desc: 'Power-law loss predictability (+50% Model IQ, +25% RP).', rpCost: 245, cashCost: 28000, req: 'transformers', iqMult: 1.50, rpMult: 1.25, tokensB: 180 },
-      { id: 'chat_wrapper', stage: 1, name: 'BPE Tokenizers & Token API', desc: 'Unlocks per-1M-token billing (×1.75 Stage 1 API revenue).', rpCost: 360, cashCost: 62000, req: 'scaling_laws', revMult: 1.75 },
+      // Stage 1 (2-Hour Bedroom Arc — 6 milestones)
+      { id: 'batchnorm', stage: 1, name: 'BatchNorm & Residual Blocks (2016)', desc: 'Deeper nets without vanishing gradients (+25% IQ, +6% Run Stability).', rpCost: 280, cashCost: 2400, iqMult: 1.25, stabBonus: 0.06, tokensB: 2 },
+      { id: 'mixed_prec', stage: 1, name: 'FP16 Mixed Precision & AdamW', desc: 'Halves VRAM footprint (+35% effective compute & +8% Run Stability).', rpCost: 680, cashCost: 14000, req: 'batchnorm', effMult: 1.35, stabBonus: 0.08 },
+      { id: 'transformers', stage: 1, name: "Sergei's Transformer Paper (2017)", desc: 'Self-attention replaces RNNs (×2.2 IQ scaling, unlocks LLMs).', rpCost: 1150, cashCost: 0, requiresEvent: 'sergei_paper', iqMult: 2.2, tokensB: 20 },
+      { id: 'bpe_token', stage: 1, name: 'Subword BPE & Multi-Head Tuning', desc: 'Cleaner text tokenization (+28% IQ, +20% RP, +40B corpus).', rpCost: 2100, cashCost: 52000, req: 'transformers', iqMult: 1.28, rpMult: 1.20, tokensB: 40 },
+      { id: 'scaling_laws', stage: 1, name: 'Kaplan Empirical Scaling Laws (2020)', desc: 'Power-law loss predictability (+42% Model IQ, +25% RP).', rpCost: 3600, cashCost: 140000, req: 'bpe_token', iqMult: 1.42, rpMult: 1.25, tokensB: 180 },
+      { id: 'chat_wrapper', stage: 1, name: 'Streaming Token API & Fine-Tuning', desc: 'Unlocks per-1M-token billing (×1.65 Stage 1 API revenue).', rpCost: 4800, cashCost: 240000, req: 'scaling_laws', revMult: 1.65 },
 
-      // Stage 2
-      { id: 'chinchilla', stage: 2, name: 'Chinchilla Optimal Scaling (C≈6ND)', desc: '20 tokens/parameter training (+35% IQ, +25% Tok/s).', rpCost: 520, cashCost: 650000, iqMult: 1.35, tokMult: 1.25, tokensB: 1200 },
-      { id: 'checkpointing', stage: 2, name: 'Elastic Auto-Checkpointing', desc: 'Missed Loss Spikes only lose 25% progress instead of collapsing the run!', rpCost: 780, cashCost: 1400000, checkpoint: true },
-      { id: 'flash_attn', stage: 2, name: 'FlashAttention IO-Aware Kernels', desc: 'Memory-hierarchy attention (+50% compute efficiency & Tok/s).', rpCost: 1150, cashCost: 2400000, effMult: 1.50, tokMult: 1.35 },
-      { id: 'rlhf_harness', stage: 2, name: 'RLHF & Agentic Tool Harness', desc: 'Instruction tuning, sandboxes & coding loops (+45% $/1M tok, +30% IQ).', rpCost: 1900, cashCost: 5200000, revMult: 1.45, iqMult: 1.30 },
-      { id: 'liquid_cooling', stage: 2, name: 'Direct-to-Chip Liquid Cooling', desc: 'Unlocks Gen-3 SuperPods & cuts data-center power burn 20%.', rpCost: 2800, cashCost: 9500000, burnMult: 0.8 },
-      { id: 'moe_sparse', stage: 2, name: 'Sparse Mixture-of-Experts (MoE)', desc: 'Activates fraction of weights (+60% IQ per FLOP, +35% Tok/s).', rpCost: 4300, cashCost: 18000000, iqMult: 1.60, tokMult: 1.35 },
-      { id: 'reasoning_rl', stage: 2, name: 'Test-Time Compute & Reasoning RL (RLVR)', desc: 'Chain-of-thought thinking tokens (+50% IQ & +30% $/1M tok).', rpCost: 6400, cashCost: 32000000, req: 'rlhf_harness', iqMult: 1.50, revMult: 1.30, tokensB: 12000 },
-      { id: 'synth_data', stage: 2, name: 'Synthetic Data & Self-Play Foundry', desc: 'Breaks internet data wall (+60% IQ, +50% RP, +35T synth tokens).', rpCost: 9200, cashCost: 52000000, iqMult: 1.60, rpMult: 1.50, tokensB: 35000 },
-      { id: 'auto_agents', stage: 2, name: 'Autonomous AI Researcher Swarm (2027)', desc: 'Millions of AI R&D copies (+100% RP, passive evals, unlocks Global Era).', rpCost: 13500, cashCost: 95000000, rpMult: 2.0 },
+      // Stage 2 (4-Hour Company & DC Arc — 10 milestones)
+      { id: 'chinchilla', stage: 2, name: 'Chinchilla Optimal Scaling (C≈6ND)', desc: '20 tokens/parameter training (+32% IQ, +22% Tok/s, +1.8T corpus).', rpCost: 5800, cashCost: 1.5e6, iqMult: 1.32, tokMult: 1.22, tokensB: 1800 },
+      { id: 'checkpointing', stage: 2, name: 'Elastic Auto-Checkpointing', desc: '+12% Run Stability & refunds 65% upfront cash if a run diverges.', rpCost: 9500, cashCost: 3.2e6, checkpoint: true, stabBonus: 0.12 },
+      { id: 'flash_attn', stage: 2, name: 'FlashAttention IO-Aware Kernels', desc: 'Memory-hierarchy attention (+45% compute efficiency & Tok/s).', rpCost: 15500, cashCost: 6.2e6, effMult: 1.45, tokMult: 1.30 },
+      { id: 'rlhf_harness', stage: 2, name: 'RLHF & Agentic Tool Harness', desc: 'Instruction tuning, sandboxes & coding loops (+42% $/1M tok, +28% IQ).', rpCost: 25500, cashCost: 13.5e6, revMult: 1.42, iqMult: 1.28 },
+      { id: 'liquid_cooling', stage: 2, name: 'Direct-to-Chip Liquid Cooling', desc: 'Unlocks Gen-3 SuperPods & cuts data-center power burn 20%.', rpCost: 37000, cashCost: 24e6, burnMult: 0.8 },
+      { id: 'fp8_quant', stage: 2, name: 'FP8 Tensor Quantization & Spec-Decode', desc: 'Doubles serving efficiency (+38% Tok/s, +25% Compute Eff).', rpCost: 51000, cashCost: 42e6, req: 'flash_attn', effMult: 1.25, tokMult: 1.38 },
+      { id: 'moe_sparse', stage: 2, name: 'Sparse Mixture-of-Experts (MoE)', desc: 'Activates fraction of weights (+52% IQ per FLOP, +30% Tok/s).', rpCost: 70000, cashCost: 72e6, iqMult: 1.52, tokMult: 1.30 },
+      { id: 'reasoning_rl', stage: 2, name: 'Test-Time Compute & Reasoning RL (RLVR)', desc: 'Chain-of-thought thinking tokens (+48% IQ & +28% $/1M tok).', rpCost: 98000, cashCost: 120e6, req: 'rlhf_harness', iqMult: 1.48, revMult: 1.28, tokensB: 16000 },
+      { id: 'synth_data', stage: 2, name: 'Synthetic Data & Self-Play Foundry', desc: 'Breaks internet data wall (+55% IQ, +45% RP, +48T synth tokens).', rpCost: 140000, cashCost: 205e6, iqMult: 1.55, rpMult: 1.45, tokensB: 48000 },
+      { id: 'auto_agents', stage: 2, name: 'Autonomous AI Researcher Swarm (2027)', desc: 'Millions of AI R&D copies (+90% RP, unlocks Global Hyperscale Era).', rpCost: 195000, cashCost: 340e6, rpMult: 1.90 },
 
-      // Stage 3
-      { id: 'custom_asic', stage: 3, name: 'In-House Custom Silicon (ASIC)', desc: 'Cuts foundry chip bottleneck & +80% FLOPs/Tok throughput.', rpCost: 14000, cashCost: 6.5e9, effMult: 1.80, tokMult: 1.6, asic: true },
-      { id: 'bio_cure', stage: 3, name: 'Protein Folding & Cancer Therapeutics', desc: 'Historic cure: +35 Trust, +25 Board, +$450M/s pharma royalties.', rpCost: 20000, cashCost: 16e9, bioCure: true },
-      { id: 'fusion_smr', stage: 3, name: 'Compact Fusion Reactors', desc: '+15 GW clean power across every region & unlocks Orbital Solar.', rpCost: 28000, cashCost: 42e9, fusion: true },
-      { id: 'rsi_core', stage: 3, name: 'Recursive Self-Improvement (RSI)', desc: 'AI redesigns architectures & fabs. Triggers final Singularity sprint!', rpCost: 42000, cashCost: 110e9, rsi: true },
+      // Stage 3 (4-Hour Global Hyperscale Arc — 5 milestones)
+      { id: 'custom_asic', stage: 3, name: 'In-House Custom Silicon (ASIC)', desc: 'Cuts foundry chip bottleneck & +70% FLOPs/Tok throughput.', rpCost: 290000, cashCost: 22e9, effMult: 1.70, tokMult: 1.50, asic: true },
+      { id: 'photonic_mesh', stage: 3, name: 'Intercontinental Photonic Fabric', desc: 'Links global DCs into one giant brain (+45% IQ & +35% RP).', rpCost: 460000, cashCost: 52e9, iqMult: 1.45, rpMult: 1.35 },
+      { id: 'bio_cure', stage: 3, name: 'Protein Folding & Cancer Therapeutics', desc: 'Historic cure: +35 Trust, +25 Board, +$220M/s pharma royalties.', rpCost: 660000, cashCost: 95e9, bioCure: true },
+      { id: 'fusion_smr', stage: 3, name: 'Compact Fusion Reactors', desc: '+15 GW clean power across every region & unlocks Orbital Solar.', rpCost: 720000, cashCost: 135e9, fusion: true },
+      { id: 'rsi_core', stage: 3, name: 'Recursive Self-Improvement (RSI)', desc: 'AI redesigns architectures & fabs. Triggers final Singularity sprint!', rpCost: 980000, cashCost: 240e9, rsi: true },
     ];
 
     // TIER 1: Scalable Foundational Team Roles (Each takes 1 Desk + Ongoing Salary!)
     const TEAM_ROLES = [
-      { id: 'ml_res', name: 'ML Researchers', desc: '+10% RP/s & +5% Model IQ each', baseCost: 160000, mult: 1.18, salary: 1400 },
-      { id: 'cuda_eng', name: 'CUDA & Kernel Devs', desc: '+9% Compute Eff & +6% Run Stability', baseCost: 180000, mult: 1.18, salary: 1550 },
-      { id: 'har_eng', name: 'Harness & Product Eng', desc: '+9% $/1M Tok & +5% Train Speed', baseCost: 150000, mult: 1.18, salary: 1350 },
-      { id: 'data_cur', name: 'Data & Eval Curators', desc: '+65B tokens/min & +4% Model IQ', baseCost: 130000, mult: 1.17, salary: 1100 },
-      { id: 'red_team', name: 'Alignment & Red-Team', desc: '+0.32% Safety/s & catches sandbagging', baseCost: 155000, mult: 1.18, salary: 1300 },
-      { id: 'ent_sales', name: 'Enterprise Sales & Policy', desc: '+7% Gross Rev & +0.25% Board/s', baseCost: 145000, mult: 1.17, salary: 1250 },
+      { id: 'ml_res', name: 'ML Researchers', desc: '+10% RP/s & +4% Model IQ each', baseCost: 240000, mult: 1.21, salary: 1950 },
+      { id: 'cuda_eng', name: 'CUDA & Kernel Devs', desc: '+8% Compute Eff & +3.5% Run Stability', baseCost: 270000, mult: 1.21, salary: 2150 },
+      { id: 'har_eng', name: 'Harness & Product Eng', desc: '+8% $/1M Tok & +5% Train Speed', baseCost: 220000, mult: 1.20, salary: 1850 },
+      { id: 'data_cur', name: 'Data & Eval Curators', desc: '+90B tokens/min (fights Data Wall!) & +3% IQ', baseCost: 195000, mult: 1.19, salary: 1550 },
+      { id: 'red_team', name: 'Alignment & Red-Team', desc: '+0.32% Safety/s & catches sandbagging', baseCost: 230000, mult: 1.20, salary: 1800 },
+      { id: 'ent_sales', name: 'Enterprise Sales & Policy', desc: '+6% Gross Rev & +0.25% Board/s', baseCost: 215000, mult: 1.19, salary: 1750 },
     ];
 
     // TIER 2: 16 Playful Real-Life-Inspired Executive Legends (HARD CAP: Max 5 Lead Slots!)
     const MAX_LEGENDS = 5;
     const STAFF_ROSTER = [
-      { id: 'viktor', name: 'Viktor S.', role: 'The Scaling Prophet', perk: '+35% IQ & +25% RP', tension: 'Board revolt (-1.3%/s) if Safety < 40%', cost: 850000, salary: 5200, iqBonus: 0.35, rpBonus: 0.25, safetyWatch: true },
-      { id: 'dan', name: 'Dan O.', role: 'The Capital Rainmaker', perk: '+40% Revenue & +40% Bridge', tension: '-0.40% Safety/s from aggressive shipping', cost: 980000, salary: 5800, revBonus: 0.40, safetyDrain: 0.40 },
-      { id: 'marco', name: 'Marco A.', role: 'The Constitutionalist', perk: '+1.1% Safety/s & +35% Enterprise', tension: 'Quits if you sign Killer Drones', cost: 820000, salary: 4900, safetyGain: 1.1, entBonus: 0.35, blocksMilitary: true },
-      { id: 'tomas', name: 'Tomas K.', role: 'The Harness Whisperer', perk: '+28% Harness Rev & +25% Speed', tension: 'Penalty (-15% Speed) if org > 28 desks', cost: 700000, salary: 4200, speedBonus: 0.25, revBonus: 0.28, leanPref: true },
-      { id: 'nolan', name: 'Nolan S.', role: "Sergei's Protégé", perk: '+45% Compute Efficiency', tension: 'Prime rival poaching target', cost: 1650000, salary: 8000, effBonus: 0.45 },
-      { id: 'greg', name: 'Greg D.', role: 'The Kernel Titan', perk: '+35% MFU & Auto-Stabilizes Spikes', tension: 'High salary burn', cost: 1400000, salary: 6800, effBonus: 0.35, autoSpike: true },
-      { id: 'darius', name: 'Darius H.', role: 'The Science Polymath', perk: '+50% RP & -40% Bio/Fusion Cost', tension: '-12% Consumer App revenue', cost: 2100000, salary: 9200, rpBonus: 0.50, scienceDisc: 0.40, antiAds: true },
-      { id: 'wen', name: 'Wen Z.', role: 'The Efficiency Ghost', perk: '-30% OpEx Burn & +35% IQ', tension: 'Open papers boost rivals +8%', cost: 1850000, salary: 7000, iqBonus: 0.35, burnCut: 0.30, rivalLeak: 0.08 },
-      { id: 'luc', name: 'Luc L.', role: 'Open-Weights Contrarian', perk: '+25% RP, -25% Hiring & +Trust', tension: '-12% Closed API margin', cost: 1300000, salary: 6200, rpBonus: 0.25, hireDisc: 0.25, openIdeal: true },
-      { id: 'mira', name: 'Mira V.', role: 'Viral Product Architect', perk: '+45% Consumer Pro Revenue', tension: '+18% Inference Burn', cost: 1200000, salary: 5600, consumerBonus: 0.45, burnAdd: 0.18 },
-      { id: 'chris', name: 'Chris O.', role: 'Interpretability Detective', perk: '+0.8% Safety/s & Blocks Sandbagging', tension: '-10% Training Speed', cost: 1250000, salary: 5800, safetyGain: 0.8, speedPenalty: 0.10, antiSandbag: true },
-      { id: 'jim', name: 'Jim K.', role: 'The Silicon Whisperer', perk: '+25% AMX/Tenso Perf & -30% ASIC', tension: 'Demands $7.8K/s salary', cost: 1750000, salary: 7800, altBrandBonus: 0.25, asicDisc: 0.30 },
-      { id: 'feilin', name: 'Fei-Lin W.', role: 'Multimodal Pioneer', perk: '+25% IQ & +120B tok/min Corpus', tension: '+12% Training upfront cost', cost: 1500000, salary: 6600, iqBonus: 0.25, corpusRate: 120, trainCostAdd: 0.12 },
-      { id: 'jason', name: 'Jason W.', role: 'Chain-of-Thought Pioneer', perk: '+35% Reasoning RL IQ & +20% $/1M', tension: '+12% Inference power draw', cost: 1600000, salary: 7100, rlBonus: 0.35, revBonus: 0.20 },
-      { id: 'claire', name: 'Claire B.', role: 'Washington Negotiator', perk: '+0.9% Board/s & Halves Gov Fines', tension: '-15% Open-Source Trust', cost: 1100000, salary: 5400, boardGain: 0.9, shieldGov: true },
-      { id: 'soren', name: 'Soren M.', role: 'Sovereign Deal-Maker', perk: '-25% Stage 3 DC Capex & +20% Chips', tension: '-0.30% Safety/s', cost: 2400000, salary: 9500, dcDisc: 0.25, chipBonus: 0.20, safetyDrain: 0.30 },
+      { id: 'viktor', name: 'Viktor S.', role: 'The Scaling Prophet', perk: '+32% IQ & +25% RP', tension: 'Board revolt (-1.3%/s) if Safety < 40%', cost: 1.3e6, salary: 7200, iqBonus: 0.32, rpBonus: 0.25, safetyWatch: true },
+      { id: 'dan', name: 'Dan O.', role: 'The Capital Rainmaker', perk: '+35% Revenue & +40% Bridge', tension: '-0.40% Safety/s from aggressive shipping', cost: 1.5e6, salary: 8200, revBonus: 0.35, safetyDrain: 0.40 },
+      { id: 'marco', name: 'Marco A.', role: 'The Constitutionalist', perk: '+1.1% Safety/s & +32% Enterprise', tension: 'Quits if you sign Killer Drones', cost: 1.25e6, salary: 6900, safetyGain: 1.1, entBonus: 0.32, blocksMilitary: true },
+      { id: 'tomas', name: 'Tomas K.', role: 'The Harness Whisperer', perk: '+25% Harness Rev & +25% Speed', tension: 'Penalty (-15% Speed) if org > 28 desks', cost: 1.1e6, salary: 6000, speedBonus: 0.25, revBonus: 0.25, leanPref: true },
+      { id: 'nolan', name: 'Nolan S.', role: "Sergei's Protégé", perk: '+42% Compute Efficiency', tension: 'Prime rival poaching target', cost: 2.6e6, salary: 11200, effBonus: 0.42 },
+      { id: 'greg', name: 'Greg D.', role: 'The Kernel Titan', perk: '+32% MFU & +18% Training Stability', tension: 'High salary burn', cost: 2.2e6, salary: 9600, effBonus: 0.32, stabBonus: 0.18 },
+      { id: 'darius', name: 'Darius H.', role: 'The Science Polymath', perk: '+45% RP & -40% Bio/Fusion Cost', tension: '-12% Consumer App revenue', cost: 3.2e6, salary: 12800, rpBonus: 0.45, scienceDisc: 0.40, antiAds: true },
+      { id: 'wen', name: 'Wen Z.', role: 'The Efficiency Ghost', perk: '-28% OpEx Burn & +32% IQ', tension: 'Open papers boost rivals +8%', cost: 2.8e6, salary: 9800, iqBonus: 0.32, burnCut: 0.28, rivalLeak: 0.08 },
+      { id: 'luc', name: 'Luc L.', role: 'Open-Weights Contrarian', perk: '+25% RP, -25% Hiring & +Trust', tension: '-12% Closed API margin', cost: 1.95e6, salary: 8600, rpBonus: 0.25, hireDisc: 0.25, openIdeal: true },
+      { id: 'mira', name: 'Mira V.', role: 'Viral Product Architect', perk: '+40% Consumer Pro Revenue', tension: '+18% Inference Burn', cost: 1.85e6, salary: 7800, consumerBonus: 0.40, burnAdd: 0.18 },
+      { id: 'chris', name: 'Chris O.', role: 'Interpretability Detective', perk: '+0.8% Safety/s & Blocks Sandbagging', tension: '-10% Training Speed', cost: 1.9e6, salary: 8100, safetyGain: 0.8, speedPenalty: 0.10, antiSandbag: true },
+      { id: 'jim', name: 'Jim K.', role: 'The Silicon Whisperer', perk: '+25% AMX/Tenso Perf & -30% ASIC', tension: 'Demands $10.8K/s salary', cost: 2.7e6, salary: 10800, altBrandBonus: 0.25, asicDisc: 0.30 },
+      { id: 'feilin', name: 'Fei-Lin W.', role: 'Multimodal Pioneer', perk: '+25% IQ & +240B tok/min Corpus', tension: '+12% Training upfront cost', cost: 2.3e6, salary: 9200, iqBonus: 0.25, corpusRate: 240, trainCostAdd: 0.12 },
+      { id: 'jason', name: 'Jason W.', role: 'Chain-of-Thought Pioneer', perk: '+35% Reasoning RL IQ & +20% $/1M', tension: '+12% Inference power draw', cost: 2.4e6, salary: 9800, rlBonus: 0.35, revBonus: 0.20 },
+      { id: 'claire', name: 'Claire B.', role: 'Washington Negotiator', perk: '+0.9% Board/s & Halves Gov Fines', tension: '-15% Open-Source Trust', cost: 1.7e6, salary: 7500, boardGain: 0.9, shieldGov: true },
+      { id: 'soren', name: 'Soren M.', role: 'Sovereign Deal-Maker', perk: '-25% Stage 3 DC Capex & +20% Chips', tension: '-0.30% Safety/s', cost: 3.6e6, salary: 13200, dcDisc: 0.25, chipBonus: 0.20, safetyDrain: 0.30 },
     ];
 
     const GLOBE_REGIONS = [
-      { id: 'us_midwest', name: 'US Midwest (Nuclear SMR)', lat: 41.5, lon: -89.0, maxGw: 18, usedGw: 2, rivalGw: 2, dcCost: 2.8e9, gwPerDc: 2.0, efPerDc: 18, coolBonus: 1.05, buildSec: 18, powerSource: 'Nuclear SMR' },
-      { id: 'us_texas', name: 'Texas Gulf (Gas + Solar)', lat: 31.0, lon: -99.0, maxGw: 22, usedGw: 0, rivalGw: 4, dcCost: 2.3e9, gwPerDc: 2.2, efPerDc: 17, coolBonus: 0.92, buildSec: 14, powerSource: 'Natural Gas / Solar' },
-      { id: 'nordics', name: 'Nordics (Hydro + Cold Air)', lat: 63.5, lon: 15.0, maxGw: 14, usedGw: 0, rivalGw: 2, dcCost: 3.1e9, gwPerDc: 1.6, efPerDc: 21, coolBonus: 1.25, buildSec: 20, powerSource: 'Hydro + Free Cooling' },
-      { id: 'iceland', name: 'Iceland (Geothermal Core)', lat: 64.9, lon: -18.5, maxGw: 8, usedGw: 0, rivalGw: 1, dcCost: 2.5e9, gwPerDc: 1.4, efPerDc: 19, coolBonus: 1.30, buildSec: 17, powerSource: 'Geothermal' },
-      { id: 'canada', name: 'Quebec Hydro Belt', lat: 51.0, lon: -73.0, maxGw: 16, usedGw: 0, rivalGw: 2, dcCost: 2.8e9, gwPerDc: 1.8, efPerDc: 20, coolBonus: 1.20, buildSec: 19, powerSource: 'Hydroelectric' },
-      { id: 'mideast', name: 'Gulf Solar Sovereign Hub', lat: 24.4, lon: 54.4, maxGw: 26, usedGw: 0, rivalGw: 3, dcCost: 3.5e9, gwPerDc: 2.6, efPerDc: 24, coolBonus: 0.88, buildSec: 15, powerSource: 'Desert Solar + SWF' },
-      { id: 'east_asia', name: 'Japan / Korea Fab Corridor', lat: 36.2, lon: 138.0, maxGw: 15, usedGw: 0, rivalGw: 4, dcCost: 3.8e9, gwPerDc: 1.8, efPerDc: 26, coolBonus: 1.08, buildSec: 21, powerSource: 'Nuclear + Fab Proximity' },
-      { id: 'orbit', name: 'Low-Earth Orbital Solar', lat: 12.0, lon: -32.0, maxGw: 40, usedGw: 0, rivalGw: 0, dcCost: 16.0e9, gwPerDc: 4.0, efPerDc: 95, coolBonus: 1.50, buildSec: 26, powerSource: 'Orbital Solar', reqFusion: true },
+      { id: 'us_midwest', name: 'US Midwest (Nuclear SMR)', lat: 41.5, lon: -89.0, maxGw: 18, usedGw: 2, rivalGw: 2, dcCost: 5.2e9, gwPerDc: 2.0, efPerDc: 18, coolBonus: 1.05, buildSec: 170, powerSource: 'Nuclear SMR' },
+      { id: 'us_texas', name: 'Texas Gulf (Gas + Solar)', lat: 31.0, lon: -99.0, maxGw: 22, usedGw: 0, rivalGw: 4, dcCost: 4.4e9, gwPerDc: 2.2, efPerDc: 17, coolBonus: 0.92, buildSec: 135, powerSource: 'Natural Gas / Solar' },
+      { id: 'nordics', name: 'Nordics (Hydro + Cold Air)', lat: 63.5, lon: 15.0, maxGw: 14, usedGw: 0, rivalGw: 2, dcCost: 6.0e9, gwPerDc: 1.6, efPerDc: 21, coolBonus: 1.25, buildSec: 190, powerSource: 'Hydro + Free Cooling' },
+      { id: 'iceland', name: 'Iceland (Geothermal Core)', lat: 64.9, lon: -18.5, maxGw: 8, usedGw: 0, rivalGw: 1, dcCost: 4.8e9, gwPerDc: 1.4, efPerDc: 19, coolBonus: 1.30, buildSec: 155, powerSource: 'Geothermal' },
+      { id: 'canada', name: 'Quebec Hydro Belt', lat: 51.0, lon: -73.0, maxGw: 16, usedGw: 0, rivalGw: 2, dcCost: 5.4e9, gwPerDc: 1.8, efPerDc: 20, coolBonus: 1.20, buildSec: 175, powerSource: 'Hydroelectric' },
+      { id: 'mideast', name: 'Gulf Solar Sovereign Hub', lat: 24.4, lon: 54.4, maxGw: 26, usedGw: 0, rivalGw: 3, dcCost: 6.8e9, gwPerDc: 2.6, efPerDc: 24, coolBonus: 0.88, buildSec: 150, powerSource: 'Desert Solar + SWF' },
+      { id: 'east_asia', name: 'Japan / Korea Fab Corridor', lat: 36.2, lon: 138.0, maxGw: 15, usedGw: 0, rivalGw: 4, dcCost: 7.4e9, gwPerDc: 1.8, efPerDc: 26, coolBonus: 1.08, buildSec: 205, powerSource: 'Nuclear + Fab Proximity' },
+      { id: 'orbit', name: 'Low-Earth Orbital Solar', lat: 12.0, lon: -32.0, maxGw: 40, usedGw: 0, rivalGw: 0, dcCost: 34.0e9, gwPerDc: 4.0, efPerDc: 95, coolBonus: 1.50, buildSec: 245, powerSource: 'Orbital Solar', reqFusion: true },
     ];
 
     const RIVALS_BASE = [
-      { id: 'apex', name: 'ApexAI', region: 'us_texas', color: '#f97316', progress: 8, rate: 0.185, style: 'Hype & Mega-Rounds' },
-      { id: 'aegis', name: 'Aegis Labs', region: 'us_midwest', color: '#38bdf8', progress: 7, rate: 0.165, style: 'Safety & Harness' },
-      { id: 'deepvertex', name: 'DeepVertex', region: 'nordics', color: '#22c55e', progress: 9, rate: 0.175, style: 'Science & TPUs' },
-      { id: 'jademind', name: 'JadeMind', region: 'east_asia', color: '#eab308', progress: 8, rate: 0.192, style: 'Ultra-Efficient Open' },
-      { id: 'titanx', name: 'TitanX', region: 'mideast', color: '#ef4444', progress: 6, rate: 0.205, style: 'Brute-Force Clusters' },
+      { id: 'apex', name: 'ApexAI', region: 'us_texas', color: '#f97316', progress: 6, rate: 0.0085, style: 'Hype & Mega-Rounds' },
+      { id: 'aegis', name: 'Aegis Labs', region: 'us_midwest', color: '#38bdf8', progress: 5, rate: 0.0078, style: 'Safety & Harness' },
+      { id: 'deepvertex', name: 'DeepVertex', region: 'nordics', color: '#22c55e', progress: 7, rate: 0.0081, style: 'Science & TPUs' },
+      { id: 'jademind', name: 'JadeMind', region: 'east_asia', color: '#eab308', progress: 6, rate: 0.0089, style: 'Ultra-Efficient Open' },
+      { id: 'titanx', name: 'TitanX', region: 'mideast', color: '#ef4444', progress: 5, rate: 0.0094, style: 'Brute-Force Clusters' },
     ];
 
     function getBrand(id) { return HARDWARE_BRANDS.find(b => b.id === id) || HARDWARE_BRANDS[2]; }
@@ -719,12 +705,12 @@
 
         simTime: 0,
         year: 2016.0,
-        billTimer: 22,        // Monthly Rent + Electric Bill in Stage 1
+        billTimer: 90,        // Monthly Rent + Electric Bill in Stage 1 (90s cycle)
         missedBills: 0,
         angelEquityPenalty: 0,
 
-        cash: 1800,
-        totalEarned: 1800,
+        cash: 1500,
+        totalEarned: 1500,
         rp: 0,
         bestIQ: 12,
         industrySotaIQ: 10,   // Red Queen SOTA tracker!
@@ -757,10 +743,10 @@
         gtmChannel: 'api',
 
         contracts: [
-          { id: 'c1', name: 'Medical X-Ray Vision Classifier', reqIQ: 10, duration: 13, progress: 0, reward: 1200, rp: 8, active: false },
-          { id: 'c2', name: 'E-Commerce Sentiment & Support RNN', reqIQ: 18, duration: 17, progress: 0, reward: 3800, rp: 18, active: false },
-          { id: 'c3', name: 'Micro-SaaS Copywriting Wrapper', reqIQ: 45, duration: 22, progress: 0, reward: 17500, rp: 40, active: false },
-          { id: 'c4', name: 'Per-1M-Token Code Completion API', reqIQ: 85, duration: 26, progress: 0, reward: 68000, rp: 85, active: false },
+          { id: 'c1', name: 'Medical X-Ray Vision Classifier', reqIQ: 10, duration: 85, progress: 0, reward: 1450, rp: 18, active: false },
+          { id: 'c2', name: 'E-Commerce Sentiment & Support RNN', reqIQ: 20, duration: 120, progress: 0, reward: 4600, rp: 38, active: false },
+          { id: 'c3', name: 'Micro-SaaS Copywriting Wrapper', reqIQ: 55, duration: 155, progress: 0, reward: 21000, rp: 80, active: false },
+          { id: 'c4', name: 'Per-1M-Token Code Completion API', reqIQ: 105, duration: 195, progress: 0, reward: 76000, rp: 150, active: false },
         ],
         rentComputeActive: true,
 
@@ -770,33 +756,27 @@
         arenaHistory: [],
         keynoteSurge: 0,
 
-        overclockTimer: 0,
-        gpuHeat: 0,
-        breakerSpark: null,
-        breakerOutage: 0,
-
         hqBubble: null,
-        hqBubbleCooldown: 15,
-        hqMfuBurst: 0,
+        hqBubbleCooldown: 120,
 
         flashpoint: null,
-        flashpointCooldown: 18,
+        flashpointCooldown: 140,
 
         regions: GLOBE_REGIONS.map(r => ({ ...r, playerDcs: 0, brandDcs: { amx: 0, intex: 0, nvidio: 0, tenso: 0 } })),
         dcBuilds: [], // { regionId, brandId, gw, ef, remaining, total }
         selectedRegionId: 'us_midwest',
         globalChipPool: 110,
         playerChips: 12,
-        chipPrice: 2.0e9,
+        chipPrice: 3.2e9,
         rivals: RIVALS_BASE.map(r => ({ ...r })),
 
         firedEvents: {},
         activeShock: null,
-        nextEventCooldown: 24,
+        nextEventCooldown: 130,
         bankruptcyGrace: 0,
 
         logs: [
-          { t: 'Jan 2016', msg: 'Bedroom Lab online! Monthly rent & power bills hit every 22s—balance contracts, GPUs, and timed training bets.', tone: 'info' }
+          { t: 'Jan 2016', msg: 'Bedroom Lab online! Monthly rent & power bills hit every 90s—manage your budget, hardware stability, and research carefully.', tone: 'info' }
         ]
       };
     }
@@ -872,7 +852,7 @@
       const b = getBrand(brandId || getActiveBrand().id);
       const pendingInReg = state.dcBuilds.filter(x => x.regionId === reg.id).length;
       const disc = state.staff.soren ? 0.75 : 1.0;
-      const cost = Math.round(reg.dcCost * Math.pow(1.18, reg.playerDcs + pendingInReg) * b.costMult * getBrandShockMult(b.id) * disc);
+      const cost = Math.round(reg.dcCost * Math.pow(1.34, reg.playerDcs + pendingInReg) * b.costMult * getBrandShockMult(b.id) * disc);
       const gw = Number((reg.gwPerDc * b.powerMult).toFixed(1));
       const ef = Number((reg.efPerDc * getBrandPerfAdjusted(b)).toFixed(1));
       return { cost, gw, ef, brand: b, buildSec: reg.buildSec };
@@ -887,18 +867,18 @@
     }
 
     function getResearchGrantOffer() {
-      const baseCash = state.stage === 2 ? 2.2e6 : 3.5e9;
-      const baseRP = state.stage === 2 ? 480 : 4800;
+      const baseCash = state.stage === 2 ? 4.5e6 : 7.5e9;
+      const baseRP = state.stage === 2 ? 1200 : 12000;
       return {
-        cost: Math.round(baseCash * Math.pow(1.36, state.grantsBought)),
-        rp: Math.round(baseRP * (1 + state.grantsBought * 0.16))
+        cost: Math.round(baseCash * Math.pow(1.42, state.grantsBought)),
+        rp: Math.round(baseRP * (1 + state.grantsBought * 0.14))
       };
     }
 
     function getMonthlyBedroomBill() {
       const cs = getComputeStats();
-      const extraRent = (state.ownedHw.room_shelf || 0) * 180;
-      return Math.round(280 + extraRent + cs.powerUsedKW * 95);
+      const extraRent = (state.ownedHw.room_shelf || 0) * 340;
+      return Math.round(460 + extraRent + cs.powerUsedKW * 155);
     }
 
     function getComputeStats() {
@@ -910,9 +890,12 @@
       let rackUsed = 0;
       let rackCap = 6;
       let mfu = 1.0;
-      let burn = state.stage === 1 ? 3 : 6500;
+      let burn = state.stage === 1 ? 1.2 : 3500;
       let brandRpWeight = 0;
+      let brandStabWeight = 0;
       let totalBrandUnits = 0;
+
+      const brandStabMap = { amx: -0.08, intex: 0.12, nvidio: 0.06, tenso: 0.08 };
 
       for (const item of HARDWARE_ITEMS) {
         const count = state.ownedHw[item.id] || 0;
@@ -929,6 +912,7 @@
             if (item.burn) burn += item.burn * b.burnMult * c;
             if (item.racks) rackUsed += item.racks * c;
             brandRpWeight += b.rpBonus * c;
+            brandStabWeight += (brandStabMap[b.id] || 0) * c;
             totalBrandUnits += c;
           }
         } else {
@@ -946,7 +930,7 @@
       let totalPlayerGW = 0;
       if (state.stage >= 3) {
         const totalDcs = state.regions.reduce((s, r) => s + r.playerDcs, 0);
-        const chipScale = state.techs.custom_asic ? 1.6 : clamp(state.playerChips / Math.max(1, totalDcs * 6), 0.42, 1.35);
+        const chipScale = state.techs.custom_asic ? 1.55 : clamp(state.playerChips / Math.max(1, totalDcs * 6), 0.38, 1.30);
         for (const reg of state.regions) {
           if (reg.playerDcs > 0) {
             const bmap = reg.brandDcs || { nvidio: reg.playerDcs };
@@ -955,8 +939,9 @@
               if (!c) continue;
               globalEF += c * reg.efPerDc * getBrandPerfAdjusted(b) * reg.coolBonus * chipScale;
               totalPlayerGW += c * reg.gwPerDc * b.powerMult;
-              burn += c * 11.5e6 * b.burnMult;
+              burn += c * 14.0e6 * b.burnMult;
               brandRpWeight += b.rpBonus * c * 2;
+              brandStabWeight += (brandStabMap[b.id] || 0) * c * 2;
               totalBrandUnits += c * 2;
             }
           }
@@ -966,7 +951,7 @@
 
       let eff = 1.0 + state.prestige * 0.10;
       for (const tech of RESEARCH_TECHS) if (state.techs[tech.id] && tech.effMult) eff *= tech.effMult;
-      eff *= (1 + (state.teamRoles.cuda_eng || 0) * 0.09);
+      eff *= (1 + (state.teamRoles.cuda_eng || 0) * 0.08);
 
       for (const s of STAFF_ROSTER) {
         if (state.staff[s.id]) {
@@ -975,37 +960,63 @@
         }
       }
       for (const r of TEAM_ROLES) burn += (state.teamRoles[r.id] || 0) * r.salary;
-      burn += state.officeFloors * 6000;
+      burn += state.officeFloors * 6500;
 
       if (state.techs.liquid_cooling) burn *= 0.8;
-      if (state.staff.wen) burn *= 0.70;
+      if (state.staff.wen) burn *= 0.72;
       if (state.staff.mira) burn *= 1.18;
-      if (state.stage >= 2 && state.gtmChannel === 'consumer') burn *= 1.24;
-      if (state.training) burn *= 1.18; // Power surge during active training!
-
-      if (state.stage === 1 && state.overclockTimer > 0) {
-        eff *= 1.40;
-        powerUsedKW *= 1.25;
-      }
-      if (state.hqMfuBurst > 0) mfu += 0.14;
+      if (state.stage >= 2 && state.gtmChannel === 'consumer') burn *= 1.26;
+      if (state.training) burn *= 1.22; // Power surge during active training!
 
       let throttle = 1.0;
       if (state.stage < 3 && powerUsedKW > powerCapKW) {
-        throttle = clamp(powerCapKW / powerUsedKW, 0.22, 0.82);
+        throttle = clamp(powerCapKW / powerUsedKW, 0.20, 0.80);
       }
-      if (state.stage === 1 && state.breakerOutage > 0) throttle *= 0.08;
       if (state.activeShock && state.activeShock.throttleMult) throttle *= state.activeShock.throttleMult;
 
       const brandRpMult = 1 + (totalBrandUnits > 0 ? brandRpWeight / totalBrandUnits : 0);
+      const brandStabBonus = totalBrandUnits > 0 ? brandStabWeight / totalBrandUnits : 0;
       const effectiveTF = rawTF * mfu * eff * throttle;
-      return { rawTF, effectiveTF, powerUsedKW, powerCapKW, roomSlotsUsed, roomSlotsCap, rackUsed, rackCap, throttle, burn, totalPlayerGW, globalEF, brandRpMult };
+      return { rawTF, effectiveTF, powerUsedKW, powerCapKW, roomSlotsUsed, roomSlotsCap, rackUsed, rackCap, throttle, burn, totalPlayerGW, globalEF, brandRpMult, brandStabBonus };
+    }
+
+    // Pure Engineering Stability (0.38 - 0.98): replaces reflex Loss Spikes!
+    function getRunStabilityChance() {
+      if (state.modelsShipped === 0) return 1.0; // First baseline model always converges cleanly
+      const cs = getComputeStats();
+      let stab = 0.71 + cs.brandStabBonus;
+      if (state.stage < 3) {
+        const loadRatio = cs.powerUsedKW / Math.max(0.5, cs.powerCapKW);
+        if (loadRatio <= 0.78) stab += 0.08;
+        else if (loadRatio > 1.0) stab -= 0.24;
+        else if (loadRatio > 0.90) stab -= 0.08;
+      }
+      for (const tech of RESEARCH_TECHS) if (state.techs[tech.id] && tech.stabBonus) stab += tech.stabBonus;
+      stab += (state.teamRoles.cuda_eng || 0) * 0.035;
+      stab += (state.ownedHw.infiniband || 0) * 0.08;
+      if (state.staff.greg) stab += 0.18;
+      if (state.stage >= 2 && state.kernelStrategy === 'open_kernel') stab -= 0.04;
+      if (state.stage >= 2 && state.kernelStrategy === 'cuda') stab += 0.05;
+      return clamp(stab, 0.38, 0.98);
+    }
+
+    // Real Data Wall in Stage 2-3: huge compute without corpus hits diminishing returns!
+    function getDataWallMult() {
+      if (state.stage === 1) return 1.0;
+      const cs = getComputeStats();
+      const neededTokensB = state.stage === 2
+        ? Math.max(400, Math.pow(Math.max(1000, cs.effectiveTF), 0.78) * 0.35)
+        : Math.max(18000, Math.pow(Math.max(10, cs.globalEF), 1.15) * 450);
+      const ratio = state.trainingTokensB / neededTokensB;
+      if (ratio >= 1.0) return 1.0;
+      return clamp(0.55 + ratio * 0.45, 0.55, 1.0);
     }
 
     function getSotaMultiplier() {
       const ratio = state.bestIQ / Math.max(10, state.industrySotaIQ);
-      if (ratio >= 1.15) return clamp(1.0 + (ratio - 1.0) * 0.45, 1.05, 1.42);
+      if (ratio >= 1.15) return clamp(1.0 + (ratio - 1.0) * 0.40, 1.04, 1.36);
       if (ratio >= 0.85) return 1.0;
-      return clamp(0.30 + (ratio / 0.85) * 0.70, 0.30, 1.0);
+      return clamp(0.28 + (ratio / 0.85) * 0.72, 0.28, 1.0);
     }
 
     function getAlgoMultiplier() {
@@ -1019,16 +1030,16 @@
           if (s.rlBonus && state.techs.reasoning_rl) m *= (1 + s.rlBonus);
         }
       }
-      m *= (1 + (state.teamRoles.ml_res || 0) * 0.05 + (state.teamRoles.data_cur || 0) * 0.04);
+      m *= (1 + (state.teamRoles.ml_res || 0) * 0.04 + (state.teamRoles.data_cur || 0) * 0.03);
       return m;
     }
 
     function getRPRate() {
       const cs = getComputeStats();
-      let base = (0.35 + Math.pow(Math.max(1, cs.effectiveTF), 0.23) * 0.32) * cs.brandRpMult;
+      let base = (0.28 + Math.pow(Math.max(1, cs.effectiveTF), 0.22) * 0.28) * cs.brandRpMult;
       const ch = getCharter();
       if (ch) base *= ch.rpMult;
-      if (state.ownedHw.workstation) base *= (1 + state.ownedHw.workstation * 0.12);
+      if (state.ownedHw.workstation) base *= (1 + state.ownedHw.workstation * 0.10);
       base *= (1 + (state.teamRoles.ml_res || 0) * 0.10);
       for (const tech of RESEARCH_TECHS) if (state.techs[tech.id] && tech.rpMult) base *= tech.rpMult;
       for (const s of STAFF_ROSTER) if (state.staff[s.id] && s.rpBonus) base *= (1 + s.rpBonus);
@@ -1045,40 +1056,42 @@
         if (state.rentComputeActive) {
           // TRAINING LOCKOUT: Active Stage 1 training locks 70% of GPU rental output!
           const lockout = state.training ? 0.30 : 1.0;
-          rev = Math.pow(Math.max(1, cs.effectiveTF), 0.52) * (0.72 + Math.pow(state.bestIQ, 0.68) * 0.28) * lockout * sotaMult;
+          rev = Math.pow(Math.max(1, cs.effectiveTF), 0.50) * (0.75 + Math.pow(state.bestIQ, 0.63) * 0.24) * lockout * sotaMult;
         }
-        if (state.techs.chat_wrapper) rev *= 1.75;
+        if (state.techs.chat_wrapper) rev *= 1.65;
       } else {
         // When idle, 100% of racks serve inference! While training, only computeSplit% serve inference!
         const infRatio = state.training ? (state.computeSplit / 100) : 1.0;
         const infCompute = Math.max(1, cs.effectiveTF * infRatio);
-        let base = Math.pow(infCompute, 0.43) * Math.pow(Math.max(10, state.bestIQ), 0.65) * (state.stage === 3 ? 19 : 6.4);
+        let base = state.stage === 3
+          ? Math.pow(infCompute, 0.35) * Math.pow(Math.max(10, state.bestIQ), 0.46) * 320.0
+          : Math.pow(infCompute, 0.41) * Math.pow(Math.max(10, state.bestIQ), 0.60) * 16.5;
         base *= sotaMult;
-        base *= (1 + (state.teamRoles.har_eng || 0) * 0.09 + (state.teamRoles.ent_sales || 0) * 0.07);
+        base *= (1 + (state.teamRoles.har_eng || 0) * 0.08 + (state.teamRoles.ent_sales || 0) * 0.06);
         const ch = getCharter();
         if (ch) base *= ch.apiMult;
 
-        if (state.techs.rlhf_harness) base *= 1.45;
-        if (state.techs.reasoning_rl) base *= 1.30;
-        if (state.staff.dan) base *= 1.40;
-        if (state.staff.tomas) base *= 1.28;
+        if (state.techs.rlhf_harness) base *= 1.42;
+        if (state.techs.reasoning_rl) base *= 1.28;
+        if (state.staff.dan) base *= 1.35;
+        if (state.staff.tomas) base *= 1.25;
         if (state.staff.jason) base *= 1.20;
         if (state.staff.luc && state.gtmChannel !== 'open') base *= 0.88;
 
         if (state.gtmChannel === 'consumer') {
-          base *= 1.38 * (state.staff.mira ? 1.45 : 1.0) * (state.staff.darius ? 0.88 : 1.0);
+          base *= 1.35 * (state.staff.mira ? 1.40 : 1.0) * (state.staff.darius ? 0.88 : 1.0);
         } else if (state.gtmChannel === 'enterprise') {
-          const safeFactor = state.safety >= 60 ? 1.55 : 0.68;
-          const marcoBonus = state.staff.marco ? 1.35 : 1.0;
+          const safeFactor = state.safety >= 60 ? 1.50 : 0.65;
+          const marcoBonus = state.staff.marco ? 1.32 : 1.0;
           const safetyChart = state.charter === 'safety' ? 1.25 : 1.0;
           base *= safeFactor * marcoBonus * safetyChart;
         } else if (state.gtmChannel === 'open') {
           base *= 0.45;
         }
 
-        base *= clamp(0.50 + state.publicTrust / 120, 0.40, 1.42);
+        base *= clamp(0.48 + state.publicTrust / 120, 0.38, 1.38);
         rev = base;
-        if (state.techs.bio_cure) rev += 450e6;
+        if (state.techs.bio_cure) rev += 220e6;
       }
 
       if (state.keynoteSurge > 0) rev *= 1.35;
@@ -1108,12 +1121,12 @@
     function getTrainingUpfrontCost() {
       if (state.stage === 1) {
         const ds = document.getElementById('sel-dataset')?.value || 'public';
-        return ds === 'code' ? 8500 : (ds === 'curated' ? 1400 : 250);
+        return ds === 'code' ? 14000 : (ds === 'curated' ? 2400 : 350);
       }
       const trainFrac = (100 - state.computeSplit) / 100;
       const base = state.stage === 2
-        ? Math.max(180000, getRevenueRate() * 14 * trainFrac)
-        : Math.max(450e6, getRevenueRate() * 16 * trainFrac);
+        ? Math.max(380000, getRevenueRate() * 28 * trainFrac)
+        : Math.max(1.2e9, getRevenueRate() * 34 * trainFrac);
       return Math.round(base * (state.staff.feilin ? 1.12 : 1.0));
     }
 
@@ -1128,19 +1141,19 @@
         const mt = document.getElementById('sel-model-type')?.value || 'classifier';
         const ds = document.getElementById('sel-dataset')?.value || 'public';
         if (mt === 'rnn') typeBonus = 1.24;
-        if (mt === 'llm') typeBonus = 1.92;
+        if (mt === 'llm') typeBonus = 1.88;
         if (ds === 'curated') dsBonus = 1.32;
         if (ds === 'code') dsBonus = 1.72;
       } else {
         const preF = Math.pow(state.sliderPre / 45, 0.52);
         const harF = Math.pow(state.sliderHar / 35, 0.40);
-        typeBonus = 2.0 * preF * harF;
-        const corpusMult = 1 + Math.log10(Math.max(1, state.trainingTokensB)) * 0.065;
+        typeBonus = 1.95 * preF * harF;
+        const corpusMult = (1 + Math.log10(Math.max(1, state.trainingTokensB)) * 0.065) * getDataWallMult();
         dsBonus = (1.0 + (state.teamRoles.har_eng || 0) * 0.04) * corpusMult;
       }
 
       // NO free +2 floor! If you didn't upgrade hardware/tech/corpus, training yields ~0 gain -> Wrapper Penalty!
-      const raw = Math.pow(getAlgoMultiplier(), 0.72) * Math.pow(trainTF, 0.28) * 3.55 * typeBonus * dsBonus;
+      const raw = Math.pow(getAlgoMultiplier(), 0.70) * Math.pow(trainTF, 0.27) * 3.40 * typeBonus * dsBonus;
       return Math.max(Math.round(state.bestIQ * 1.02), Math.round(raw));
     }
 
@@ -1348,8 +1361,8 @@
         showModal({
           kicker: 'HISTORIC BREAKTHROUGH',
           title: 'Your AI Cured Multiple Cancers!',
-          body: 'Using protein-folding simulation models, your lab solved targeted cellular therapeutics. Global public trust skyrockets and pharma royalties pour in (+$450M/s).',
-          meta: ['Public Trust +35%', 'Board Confidence +25%', 'Pharma Royalties +$450M/s'],
+          body: 'Using protein-folding simulation models, your lab solved targeted cellular therapeutics. Global public trust skyrockets and pharma royalties pour in (+$220M/s).',
+          meta: ['Public Trust +35%', 'Board Confidence +25%', 'Pharma Royalties +$220M/s'],
           actions: [{ label: 'Celebrate Milestone', style: 'btn-success', fn: closeModal }]
         });
       }
@@ -1415,41 +1428,26 @@
       if (ch) speedMult *= ch.trainSpeed;
       if (state.staff.tomas) speedMult *= (getUsedDesks() > 28 ? 0.85 : 1.25);
       if (state.staff.chris) speedMult *= 0.90;
-      const baseDur = state.stage === 1 ? 18 : (state.stage === 2 ? 20 : 22);
-
-      // Stability determines how fast/often spikes appear
-      const cs = getComputeStats();
-      const stab = clamp(0.45 + (state.teamRoles.cuda_eng || 0) * 0.06 + (state.ownedHw.infiniband || 0) * 0.15 + (state.techs.mixed_prec ? 0.10 : 0) - (cs.throttle < 1 ? 0.25 : 0), 0.15, 0.95);
+      const baseDur = state.stage === 1 ? 75 : (state.stage === 2 ? 140 : 185);
+      const stability = getRunStabilityChance();
 
       state.training = {
         name: modelLabel,
         upfrontCost: cost,
         progress: 0,
-        duration: Math.max(8, baseDur / speedMult),
+        duration: Math.max(30, baseDur / speedMult),
         targetIQ: estimateNextModelIQ(),
         lossHistory: [3.2],
-        spikeActive: false,
-        spikeCountdown: 10.0,
-        spikeTimer: (2.8 + Math.random() * 5.5) * (0.7 + stab),
-        spikeBonus: 1.0,
+        stability,
+        stabilityChecked: false,
         gtm: state.gtmChannel,
         pre: state.sliderPre,
         har: state.sliderHar,
         saf: state.sliderSaf
       };
       Sound.click();
-      addLog(`Launched training bet: ${modelLabel} (${fmtCash(cost)} upfront · Target IQ ~${fmtNum(state.training.targetIQ)}).`, 'info');
+      addLog(`Launched training run: ${modelLabel} (${fmtCash(cost)} upfront · ${Math.round(stability * 100)}% Stability · Est IQ ~${fmtNum(state.training.targetIQ)}).`, 'info');
       renderAll();
-    }
-
-    function stabilizeLossSpike() {
-      if (!state.training || !state.training.spikeActive) return;
-      state.training.spikeActive = false;
-      state.training.spikeBonus *= 1.15;
-      Sound.buy();
-      spawnOrb('SPIKE FIXED +15% IQ!', '#22c55e', 0.45, 0.32);
-      addLog('Stabilized gradient explosion in time! +15% final IQ bonus.', 'good');
-      document.getElementById('btn-loss-spike').classList.add('hidden');
     }
 
     function iqToElo(iq) {
@@ -1493,10 +1491,9 @@
       const tr = state.training;
       if (!tr) return;
       state.training = null;
-      document.getElementById('btn-loss-spike').classList.add('hidden');
 
       const prevBestIQ = state.bestIQ;
-      const finalIQ = Math.round(tr.targetIQ * tr.spikeBonus);
+      const finalIQ = Math.round(tr.targetIQ);
       const gainPct = ((finalIQ - prevBestIQ) / Math.max(1, prevBestIQ)) * 100;
       const isWrapperFlop = state.modelsShipped > 0 && gainPct < 12;
       const isBreakthrough = gainPct >= 35;
@@ -1505,13 +1502,13 @@
       let suiteName, scores, avgDisplay, avgNorm;
       if (state.stage === 1) {
         suiteName = 'GLUE / Vision';
-        const rel = clamp((finalIQ / 115) * 7.2 + 2.2 + Math.random() * 0.5, 3.8, 9.9);
+        const rel = clamp((finalIQ / 140) * 7.2 + 2.2 + Math.random() * 0.5, 3.8, 9.9);
         const avg = (rel * 2.94 + state.safety / 10) / 4;
         avgNorm = avg / 10;
         avgDisplay = `${avg.toFixed(1)}/10`;
         scores = [
           { label: 'Coding & Logic', val: rel.toFixed(1) + '/10', quote: rel >= 8 ? 'Shockingly crisp!' : 'Solid baseline.' },
-          { label: 'Speed & Rig', val: (rel * 0.96).toFixed(1) + '/10', quote: state.overclockTimer > 0 ? 'Blazing OC throughput!' : 'Clean inference.' },
+          { label: 'Speed & Rig', val: (rel * 0.96).toFixed(1) + '/10', quote: tr.stability >= 0.85 ? 'Rock-solid convergence.' : 'Clean inference.' },
           { label: 'Safety & Vibes', val: (state.safety / 10).toFixed(1) + '/10', quote: state.safety >= 70 ? 'Zero weird outputs.' : 'Slightly unhinged.' },
           { label: 'Market Impact', val: (isWrapperFlop ? '3.1' : clamp(rel + (isBreakthrough ? 1.1 : 0.2), 4.0, 9.9).toFixed(1)) + '/10', quote: isWrapperFlop ? 'Roasted as a wrapper!' : (isBreakthrough ? 'Front page of HN!' : 'Steady adoption.') }
         ];
@@ -1822,8 +1819,8 @@
 
     // ---------- STAGE TRANSITIONS & CHARTER CHOICE ----------
     function canAdvanceStage() {
-      if (state.stage === 1) return !!state.techs.scaling_laws && state.bestIQ >= 145 && state.cash >= 350000 && state.modelsShipped >= 3;
-      if (state.stage === 2) return !!state.techs.auto_agents && state.bestIQ >= 2200 && state.cash >= 120e6;
+      if (state.stage === 1) return !!state.techs.scaling_laws && state.bestIQ >= 175 && state.cash >= 750000 && state.modelsShipped >= 5;
+      if (state.stage === 2) return !!state.techs.auto_agents && state.bestIQ >= 2800 && state.cash >= 650e6;
       return false;
     }
 
@@ -1840,29 +1837,36 @@
       document.getElementById('charter-badge').textContent = ch.short;
       document.getElementById('charter-badge').classList.remove('hidden');
       addLog(`Incorporated under the ${ch.name} Charter!`, 'good');
+      saveGame(true);
       closeModal();
     }
 
     function advanceStage() {
       if (!canAdvanceStage()) return;
       if (state.speed > 1) setSpeed(1);
+      // Cleanly clear any previous-stage transient states!
+      state.hqBubble = null;
+      state.flashpoint = null;
+      state.activeShock = null;
+      state.training = null;
 
       if (state.stage === 1) {
         state.stage = 2;
-        state.cash += 2.8e6;
-        state.totalEarned += 2.8e6;
+        state.cash += 5.5e6;
+        state.totalEarned += 5.5e6;
         state.boardConfidence = clamp(80 + state.angelEquityPenalty, 45, 95);
         state.safety = 75;
         state.ownedHw.rack_a100 = 1;
         state.ownedHwByBrand.rack_a100 = { amx: 0, intex: 0, nvidio: 1, tenso: 0 };
         state.year = Math.max(state.year, 2021.5);
+        state.hqBubbleCooldown = 120;
         Sound.breakthrough();
         document.getElementById('tab-btn-staff').classList.remove('hidden');
         document.getElementById('hud-board-box').classList.remove('hidden');
         showModal({
           kicker: 'STAGE 2 UNLOCKED · CHOOSE YOUR LAB CHARTER',
           title: 'You Founded Your Own AI Company!',
-          body: 'VCs wired $2.8M Series A and you leased your first Data Center & 10-desk Head Office. Choose your permanent Company Charter—this shapes your pricing, hiring, safety, and rival dynamics for the rest of the run:',
+          body: 'VCs wired $5.5M Series A and you leased your first Data Center & 10-desk Head Office. Choose your permanent Company Charter—this shapes your pricing, hiring, safety, and rival dynamics for the rest of the run:',
           meta: [
             'Closed Frontier: +30% API Price, +15% Pre-Train IQ · +25% Hiring Cost, -15 Trust',
             'Open-Weights: -35% Hiring Cost, +25% RP, +20 Trust · -25% API Margin, Rivals +10%',
@@ -1877,9 +1881,10 @@
       } else if (state.stage === 2) {
         state.stage = 3;
         state.viewMode = 'globe';
-        state.cash += 7.5e9;
-        state.totalEarned += 7.5e9;
+        state.cash += 14.0e9;
+        state.totalEarned += 14.0e9;
         state.year = Math.max(state.year, 2027.0);
+        state.flashpointCooldown = 140;
         const mw = state.regions.find(r => r.id === 'us_midwest');
         if (mw) { mw.playerDcs = 1; mw.brandDcs = { amx: 0, intex: 0, nvidio: 1, tenso: 0 }; }
         Sound.breakthrough();
@@ -1890,12 +1895,13 @@
         showModal({
           kicker: 'STAGE 3 UNLOCKED · GLOBAL HYPERSCALE',
           title: 'The Global Race to Singularity Begins',
-          body: 'Your single Data Center maxed out the city grid. Zoom out to the 3D Earth! Global campuses now take real build time—claim gigawatts and silicon wafers before 5 rivals beat you to ASI. (Speed reset to 1×.)',
-          meta: ['+$7.5B Hyperscale War Chest · 1 Starter Nvidio Campus (US Midwest)', 'Unlocked: 3D Earth, Multi-Brand DC Construction Queues & Singularity Endings'],
+          body: 'Your single Data Center maxed out the city grid. Zoom out to the 3D Earth! Global campuses take real construction time—claim gigawatts and silicon wafers before 5 rivals beat you to ASI. (Speed reset to 1×.)',
+          meta: ['+$14.0B Hyperscale War Chest · 1 Starter Nvidio Campus (US Midwest)', 'Unlocked: 3D Earth, Multi-Brand DC Construction Queues & Global Flashpoint Auctions'],
           actions: [{ label: 'Open Global Earth View', style: 'btn-primary', fn: closeModal }]
         });
         addLog('STAGE 3: Entered Global Hyperscale Era! Plan DC construction timers carefully.', 'good');
       }
+      saveGame(true);
       renderAll();
     }
 
@@ -1910,14 +1916,14 @@
       if (state.paused || state.gameOver) return;
       const yr = Math.floor(state.year);
 
-      // Mandatory Stage 1 Inciting Event: Sergei's Transformer Paper (~72s or 62 RP)
-      if (state.stage === 1 && !state.firedEvents.sergei_paper && (state.simTime > 72 || state.rp >= 62)) {
+      // Mandatory Stage 1 Inciting Event: Sergei's Transformer Paper (~28 min or 980 RP)
+      if (state.stage === 1 && !state.firedEvents.sergei_paper && (state.simTime > 1680 || state.rp >= 980)) {
         triggerEvent({
           id: 'sergei_paper',
           kicker: `ARXIV PREPRINT · ${Math.max(2017, yr)}`,
           title: 'Sergei Published "Attention Is All You Need"!',
           body: 'Late at night you download a revolutionary Transformer preprint from Sergei\'s group. Self-attention scales cleanly on GPUs! Head to Research to unlock LLMs.',
-          meta: ['Unlocked Research: Sergei\'s Transformer Paper (68 RP)', 'Enables Transformer LLMs & ×2.5 Intelligence Scaling'],
+          meta: ['Unlocked Research: Sergei\'s Transformer Paper (1,150 RP)', 'Enables Transformer LLMs & ×2.2 Intelligence Scaling'],
           actions: [{ label: 'Go to Research Tab', style: 'btn-primary', fn: () => { state.activeTab = 'research'; closeModal(); renderAll(); } }]
         });
         return;
@@ -1925,7 +1931,7 @@
 
       state.nextEventCooldown -= dt;
       if (state.nextEventCooldown > 0) return;
-      state.nextEventCooldown = 23 + Math.random() * 14;
+      state.nextEventCooldown = state.stage === 1 ? (160 + Math.random() * 110) : (240 + Math.random() * 160);
 
       const pool = [];
       if (state.stage === 1) {
@@ -2212,14 +2218,142 @@
       orbs = [];
       pendingLaunchCtx = null;
       globeRot = { lon: -40, lat: 24, dragging: false, lastX: 0, lastY: 0, autoSpin: true };
-      ['tab-btn-staff','tab-btn-global','hud-board-box','btn-view-hq','btn-view-globe','btn-loss-spike','btn-breaker-spark','btn-hq-bubble','flashpoint-banner','benchmark-box','charter-badge']
-        .forEach(id => document.getElementById(id).classList.add('hidden'));
+      ['tab-btn-staff','tab-btn-global','hud-board-box','btn-view-hq','btn-view-globe','btn-hq-bubble','flashpoint-banner','benchmark-box','charter-badge']
+        .forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
       document.getElementById('arch-label').textContent = 'ConvNet / RNN';
       document.getElementById('btn-speed').textContent = '1× Speed';
       const sel = document.getElementById('sel-model-type');
       const llmOpt = sel.querySelector('option[value="llm"]');
       if (llmOpt) llmOpt.remove();
       sel.value = 'classifier';
+    }
+
+    // ---------- PERSISTENT AUTOSAVE, OFFLINE PROGRESS & EXPORT/IMPORT ----------
+    const SAVE_KEY = 'scaling_law_v4_save';
+
+    function saveGame(silent = true) {
+      try {
+        if (!window.localStorage) return;
+        const payload = { version: 4, savedAt: Date.now(), state };
+        localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+        if (!silent) {
+          spawnOrb('GAME SAVED', '#22c55e', 0.5, 0.25);
+          addLog('Saved progress locally to browser storage.', 'good');
+        }
+      } catch (_) {}
+    }
+
+    function syncUIFromState() {
+      document.getElementById('btn-speed').textContent = `${state.speed}× Speed`;
+      const sel = document.getElementById('sel-model-type');
+      if (state.techs.transformers && !sel.querySelector('option[value="llm"]')) {
+        const opt = document.createElement('option');
+        opt.value = 'llm'; opt.textContent = 'Transformer LLM';
+        sel.appendChild(opt);
+      }
+      if (state.stage >= 2) {
+        document.getElementById('tab-btn-staff').classList.remove('hidden');
+        document.getElementById('hud-board-box').classList.remove('hidden');
+        const ch = getCharter();
+        if (ch) {
+          document.getElementById('charter-badge').textContent = ch.short;
+          document.getElementById('charter-badge').classList.remove('hidden');
+        }
+      }
+      if (state.stage >= 3) {
+        document.getElementById('tab-btn-global').classList.remove('hidden');
+        document.getElementById('btn-view-hq').classList.remove('hidden');
+        document.getElementById('btn-view-globe').classList.remove('hidden');
+      }
+      document.getElementById('rng-compute-split').value = state.computeSplit;
+      document.getElementById('lbl-compute-split').textContent = `${state.computeSplit}% Rev / ${100 - state.computeSplit}% Train`;
+      document.getElementById('rng-s-pre').value = state.sliderPre;
+      document.getElementById('rng-s-har').value = state.sliderHar;
+      document.getElementById('rng-s-saf').value = state.sliderSaf;
+      document.getElementById('lbl-s-pre').textContent = `${state.sliderPre}%`;
+      document.getElementById('lbl-s-har').textContent = `${state.sliderHar}%`;
+      document.getElementById('lbl-s-saf').textContent = `${state.sliderSaf}%`;
+      document.getElementById('sel-gtm').value = state.gtmChannel || 'api';
+    }
+
+    function loadGame() {
+      try {
+        if (!window.localStorage) return false;
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.state || parsed.version !== 4) return false;
+        const fresh = createInitialState(parsed.state.prestige || 0);
+        state = Object.assign(fresh, parsed.state);
+        state.paused = false;
+        if (state.gameOver) state.paused = true;
+        // Safe offline progress catch-up (capped at 4 hours, 40% passive rate, only when net positive!)
+        const elapsedSec = Math.min(4 * 3600, Math.max(0, Math.floor((Date.now() - (parsed.savedAt || Date.now())) / 1000)));
+        if (elapsedSec >= 30 && !state.gameOver) {
+          const cs = getComputeStats();
+          const net = getRevenueRate() - cs.burn;
+          const rpOff = Math.round(getRPRate() * elapsedSec * 0.40);
+          const cashOff = net > 0 ? Math.round(net * elapsedSec * 0.40) : 0;
+          state.rp += rpOff;
+          state.cash += cashOff;
+          state.totalEarned += cashOff;
+          addLog(`Welcome back! Offline lab (${Math.round(elapsedSec / 60)}m): +${fmtCash(cashOff)} & +${fmtNum(rpOff)} RP.`, 'good');
+        }
+        syncUIFromState();
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function openSaveModal() {
+      saveGame(true);
+      const exportStr = btoa(unescape(encodeURIComponent(JSON.stringify({ version: 4, savedAt: Date.now(), state }))));
+      const customHTML = `
+        <div class="subpanel p-3 space-y-2 text-xs">
+          <div class="flex justify-between">
+            <span class="text-[var(--muted-foreground)]">Session Time Played</span>
+            <strong class="font-mono">${Math.floor(state.simTime / 3600)}h ${Math.floor((state.simTime % 3600) / 60)}m ${Math.floor(state.simTime % 60)}s</strong>
+          </div>
+          <div class="text-[var(--muted-foreground)]">Autosaves every 5s in your browser (with up to 4h safe offline catch-up). Copy your save string below to back up or transfer between browsers:</div>
+          <textarea id="save-export-box" rows="3" readonly class="w-full rounded-md p-2 font-mono text-[11px] bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]">${exportStr}</textarea>
+          <div class="text-[var(--muted-foreground)] pt-1">Or paste a save string to import:</div>
+          <textarea id="save-import-box" rows="2" placeholder="Paste exported save string here..." class="w-full rounded-md p-2 font-mono text-[11px] bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]"></textarea>
+        </div>
+      `;
+      showModal({
+        kicker: 'SAVE MANAGER · AUTOSAVE ACTIVE',
+        title: 'Save, Export or Import Your Run',
+        body: '',
+        customHTML,
+        actions: [
+          { label: 'Save Now & Copy Export Code', style: 'btn-primary', fn: () => {
+            saveGame(false);
+            const ta = document.getElementById('save-export-box');
+            if (ta && navigator.clipboard) navigator.clipboard.writeText(ta.value).catch(() => {});
+            closeModal();
+          }},
+          { label: 'Import Pasted Save Code', style: 'btn-warning', fn: () => {
+            const raw = (document.getElementById('save-import-box')?.value || '').trim();
+            if (!raw) return;
+            try {
+              const decoded = JSON.parse(decodeURIComponent(escape(atob(raw))));
+              if (!decoded || !decoded.state) throw new Error('Invalid save');
+              const fresh = createInitialState(decoded.state.prestige || 0);
+              state = Object.assign(fresh, decoded.state);
+              state.paused = false;
+              resetUIAfterNewRun();
+              syncUIFromState();
+              saveGame(true);
+              closeModal();
+              addLog('Imported save successfully!', 'good');
+            } catch (_) {
+              addLog('Invalid save string — import canceled.', 'warn');
+            }
+          }},
+          { label: 'Close', style: '', fn: closeModal }
+        ]
+      });
     }
 
     function showModal({ kicker, title, body, meta, customHTML, actions }) {
@@ -2255,87 +2389,32 @@
       renderAll();
     }
 
-    // ---------- ACTIVE WORLD INTERACTIONS (OVERCLOCK, OFFICE BUBBLES, GLOBE FLASHPOINTS) ----------
-    let bedroomRigHitbox = null;
-    let breakerHitbox = null;
+    // ---------- STRATEGIC OFFICE MOMENTS & STAGE 3 GLOBE FLASHPOINTS ----------
     let hqBubbleHitbox = null;
-
-    function triggerGpuOverclock() {
-      if (state.stage !== 1 || state.paused || state.gameOver) return;
-      const totalGpus = (state.ownedHw.gpu_1080 || 0) + (state.ownedHw.rig_frame || 0) + (state.ownedHw.gpu_3090 || 0);
-      if (totalGpus <= 0) return;
-
-      const hotRisk = state.gpuHeat >= (state.ownedHw.ac_unit ? 85 : 68);
-      if (hotRisk && Math.random() < 0.30 && (state.ownedHw.gpu_1080 || 0) > 1) {
-        // Burned out a GPU from reckless chain-overclocking!
-        state.ownedHw.gpu_1080 -= 1;
-        const bmap = state.ownedHwByBrand.gpu_1080;
-        if (bmap) {
-          for (const b of HARDWARE_BRANDS) { if ((bmap[b.id] || 0) > 0) { bmap[b.id] -= 1; break; } }
-        }
-        state.overclockTimer = 0;
-        state.gpuHeat = 55;
-        Sound.alert();
-        spawnOrb('GPU FRIED! (-1 GPU)', '#ef4444', 0.52, 0.55);
-        addLog('OVERCLOCK MELTDOWN: Chain-overclocking while overheated fried 1 Consumer GPU! Let heat cool or buy Window AC.', 'warn');
-        renderAll();
-        return;
-      }
-
-      state.overclockTimer = 18;
-      state.gpuHeat = clamp(state.gpuHeat + (state.ownedHw.ac_unit ? 28 : 44), 0, 100);
-      Sound.breakthrough();
-      spawnOrb('OVERCLOCK +40% TF (18s)!', '#f59e0b', 0.52, 0.56);
-      addLog(`Overclocked bedroom rig (+40% FLOPs for 18s · Heat ${Math.round(state.gpuHeat)}%).`, 'good');
-      renderHUD();
-    }
-
-    function resetSparkingBreaker() {
-      if (!state.breakerSpark || state.stage !== 1) return;
-      state.breakerSpark = null;
-      state.rp += 10;
-      if (state.training) state.training.progress += 1.6;
-      Sound.buy();
-      spawnOrb('BREAKER SAVED +10 RP!', '#22c55e', 0.72, 0.38);
-      addLog('Reset sparking bedroom breaker in time! Saved hardware and gained +10 RP.', 'good');
-      renderHUD();
-    }
 
     function spawnHqBubble() {
       const hiredLegends = STAFF_ROSTER.filter(s => state.staff[s.id]);
-      const roll = Math.random();
-      if (roll < 0.42) {
-        const leg = hiredLegends.length ? hiredLegends[Math.floor(Math.random() * hiredLegends.length)] : null;
-        const quotes = ['Found a 2× attention kernel trick!', 'Clean synthetic batch ready!', 'Spotted a huge LR schedule boost!'];
+      const leg = hiredLegends.length ? hiredLegends[Math.floor(Math.random() * hiredLegends.length)] : null;
+      if (Math.random() < 0.58) {
+        const quotes = ['Found a 2× attention kernel trick!', 'Clean synthetic dataset ready!', 'Spotted a huge LR schedule boost!'];
         state.hqBubble = {
           type: 'eureka',
           icon: '💡',
           label: `${leg ? leg.name.split(' ')[0] : 'Lead Eng'}: Eureka!`,
           detail: quotes[Math.floor(Math.random() * quotes.length)],
           legendIdx: leg ? hiredLegends.indexOf(leg) : 0,
-          remaining: 12,
-          total: 12
-        };
-      } else if (roll < 0.76) {
-        state.hqBubble = {
-          type: 'hot_rack',
-          icon: '🔥',
-          label: 'Hot Rack Alert!',
-          detail: 'Rebalance cooling for +14% MFU burst (16s)',
-          rackIdx: Math.floor(Math.random() * Math.max(1, Math.min(12, (state.ownedHw.rack_a100 || 0) + (state.ownedHw.rack_h100 || 0) + (state.ownedHw.rack_b200 || 0)))),
-          remaining: 11,
-          total: 11
+          remaining: 24,
+          total: 24
         };
       } else {
-        const leg = hiredLegends.length ? hiredLegends[Math.floor(Math.random() * hiredLegends.length)] : null;
         state.hqBubble = {
           type: 'tension',
           icon: '💬',
           label: `${leg ? leg.name.split(' ')[0] : 'Team'}: Exec Feud`,
           detail: 'Mediate now (+6% Board & +5% Safety) or lose -5% Board',
           legendIdx: leg ? hiredLegends.indexOf(leg) : 0,
-          remaining: 12,
-          total: 12
+          remaining: 24,
+          total: 24
         };
       }
       Sound.orb();
@@ -2347,17 +2426,12 @@
       if (!b) return;
       state.hqBubble = null;
       if (b.type === 'eureka') {
-        const bonusRp = Math.max(120, Math.round(getRPRate() * 14));
+        const bonusRp = Math.max(250, Math.round(getRPRate() * 35));
         state.rp += bonusRp;
-        if (state.training) state.training.progress += state.training.duration * 0.14;
+        if (state.training) state.training.progress += state.training.duration * 0.12;
         Sound.breakthrough();
         spawnOrb(`EUREKA! +${fmtNum(bonusRp)} RP`, '#38bdf8', 0.30, 0.44);
-        addLog(`${b.label} "${b.detail}" (+${fmtNum(bonusRp)} RP${state.training ? ' & +14% run speed' : ''}).`, 'good');
-      } else if (b.type === 'hot_rack') {
-        state.hqMfuBurst = 16;
-        Sound.buy();
-        spawnOrb('RACK TUNED +14% MFU!', '#22c55e', 0.70, 0.48);
-        addLog('Rebalanced hot server rack! +14% cluster MFU for 16s.', 'good');
+        addLog(`${b.label} "${b.detail}" (+${fmtNum(bonusRp)} RP${state.training ? ' & +12% run speed' : ''}).`, 'good');
       } else {
         state.boardConfidence = clamp(state.boardConfidence + 6, 0, 100);
         state.safety = clamp(state.safety + 5, 0, 100);
@@ -2375,7 +2449,7 @@
       const roll = Math.random();
 
       if (roll < 0.50) {
-        const cost = Math.round(reg.dcCost * 0.85);
+        const cost = Math.round(reg.dcCost * 0.90);
         state.flashpoint = {
           type: 'grid_auction',
           regionId: reg.id,
@@ -2384,11 +2458,11 @@
           desc: `Outbid for ${fmtCash(cost)}: win +3.5 GW headroom & push ${rival.name} -3.5%!`,
           btnLabel: `Outbid (${fmtCash(cost)})`,
           cost,
-          remaining: 15,
-          total: 15
+          remaining: 25,
+          total: 25
         };
       } else if (roll < 0.80) {
-        const cost = Math.round(getChipOffer().cost * 2.4);
+        const cost = Math.round(getChipOffer().cost * 2.5);
         state.flashpoint = {
           type: 'wafer_drop',
           regionId: 'east_asia',
@@ -2397,8 +2471,8 @@
           desc: `Grab 35 silicon wafers before ${rival.name} locks them up!`,
           btnLabel: `Buy 35 Wafers (${fmtCash(cost)})`,
           cost,
-          remaining: 14,
-          total: 14
+          remaining: 24,
+          total: 24
         };
       } else {
         state.flashpoint = {
@@ -2409,8 +2483,8 @@
           desc: `Accept for +10% Safety, +8% Trust & pauses Aegis Labs (-2.5% rival progress)!`,
           btnLabel: `Sign Safety Pact (Free)`,
           cost: 0,
-          remaining: 15,
-          total: 15
+          remaining: 25,
+          total: 25
         };
       }
       Sound.alert();
@@ -2459,39 +2533,34 @@
       renderAll();
     }
 
-    // ---------- SIMULATION TICK ----------
+    // ---------- SIMULATION TICK (10-HOUR TYCOON PACING) ----------
     let orbAccum = 0;
     let chipRefillAccum = 0;
+    let saveAccum = 0;
 
     function simTick(rawDt) {
       if (state.paused || state.gameOver) return;
       const dt = rawDt * state.speed;
       state.simTime += dt;
-      state.year += dt * (state.stage === 1 ? 0.015 : (state.stage === 2 ? 0.014 : 0.016));
+      state.year += dt * (state.stage === 1 ? 0.00072 : (state.stage === 2 ? 0.00042 : 0.00058));
 
-      // Active boost/heat timers
+      saveAccum += rawDt;
+      if (saveAccum >= 5.0) { saveAccum = 0; saveGame(true); }
+
       if (state.keynoteSurge > 0) state.keynoteSurge = Math.max(0, state.keynoteSurge - dt);
-      if (state.overclockTimer > 0) state.overclockTimer = Math.max(0, state.overclockTimer - dt);
-      if (state.breakerOutage > 0) state.breakerOutage = Math.max(0, state.breakerOutage - dt);
-      if (state.hqMfuBurst > 0) state.hqMfuBurst = Math.max(0, state.hqMfuBurst - dt);
-      if (state.stage === 1 && state.gpuHeat > 0) {
-        const coolRate = state.overclockTimer > 0 ? 0.6 : (state.ownedHw.ac_unit ? 4.5 : 2.6);
-        state.gpuHeat = Math.max(0, state.gpuHeat - coolRate * dt);
-      }
 
-      // Red Queen Industry SOTA continuously advances toward the stage's frontier ceiling!
-      const sotaGrowth = state.stage === 1 ? 0.0020 : (state.stage === 2 ? 0.0030 : 0.0036);
-      const sotaCeiling = state.stage === 1 ? 135 : (state.stage === 2 ? 3200 : 180000);
+      // Red Queen Industry SOTA advances smoothly across the 10-hour timeline!
+      const sotaGrowth = state.stage === 1 ? 0.00034 : (state.stage === 2 ? 0.00032 : 0.00028);
+      const sotaCeiling = state.stage === 1 ? 150 : (state.stage === 2 ? 3200 : 180000);
       if (state.industrySotaIQ < sotaCeiling) {
         state.industrySotaIQ = Math.min(sotaCeiling, state.industrySotaIQ * (1 + sotaGrowth * dt));
       }
       if (state.bestIQ > state.industrySotaIQ * 1.35) {
-        // Rivals catch up faster when you pull far ahead
-        state.industrySotaIQ = Math.min(sotaCeiling * 1.35, state.industrySotaIQ + (state.bestIQ - state.industrySotaIQ) * 0.0025 * dt);
+        state.industrySotaIQ = Math.min(sotaCeiling * 1.35, state.industrySotaIQ + (state.bestIQ - state.industrySotaIQ) * 0.0004 * dt);
       }
 
       // Passive Training Corpus growth from Data Curators & Fei-Lin W.
-      const corpusPerMin = (state.teamRoles.data_cur || 0) * 65 + (state.staff.feilin ? 120 : 0);
+      const corpusPerMin = (state.teamRoles.data_cur || 0) * 90 + (state.staff.feilin ? 240 : 0);
       if (corpusPerMin > 0) state.trainingTokensB += (corpusPerMin / 60) * dt;
 
       const cs = getComputeStats();
@@ -2503,11 +2572,11 @@
       if (revRate > 0) state.totalEarned += revRate * dt;
       state.rp += rpRate * dt;
 
-      // Stage 1 Monthly Rent & Electric Bill + Sparking Wall Breaker Triage
+      // Stage 1 Monthly Rent & Electric Bill (90s cycle)
       if (state.stage === 1) {
         state.billTimer -= dt;
         if (state.billTimer <= 0) {
-          state.billTimer = 22;
+          state.billTimer = 90;
           const bill = getMonthlyBedroomBill();
           state.cash -= bill;
           if (state.cash < 0) {
@@ -2518,24 +2587,6 @@
           } else {
             state.missedBills = 0;
             addLog(`Paid monthly bedroom rent & power bill (-${fmtCash(bill)}).`, 'info');
-          }
-        }
-
-        if (state.breakerSpark) {
-          state.breakerSpark.remaining -= rawDt; // Real-time 8s reaction window!
-          if (state.breakerSpark.remaining <= 0) {
-            state.breakerSpark = null;
-            state.breakerOutage = 10;
-            state.cash -= 350;
-            Sound.alert();
-            spawnOrb('BREAKER TRIPPED! -$350', '#ef4444', 0.72, 0.38);
-            addLog('BREAKER TRIPPED: Bedroom power dropped for 10s (-$350 emergency reset)!', 'warn');
-          }
-        } else if (state.breakerOutage <= 0 && (cs.powerUsedKW / Math.max(0.5, cs.powerCapKW) >= 0.80 || state.overclockTimer > 0)) {
-          if (Math.random() < 0.018 * dt) {
-            state.breakerSpark = { remaining: 8.0 };
-            Sound.alert();
-            addLog('WALL BREAKER SPARKING! Click the bedroom wall breaker within 8s to prevent power cut!', 'warn');
           }
         }
       }
@@ -2568,59 +2619,44 @@
         }
       }
 
-      // Active Training Run + Real Loss Spike Collapse Risk!
+      // Active Training Run — Pure Engineering Stability (NO reflex Loss Spike whack-a-mole!)
       if (state.training) {
         const tr = state.training;
-        tr.progress += dt * (tr.spikeActive ? 0.15 : 1.0);
+        tr.progress += dt;
 
         const pct = clamp(tr.progress / tr.duration, 0, 1);
-        const baseLoss = 3.2 * Math.exp(-2.3 * pct) + 0.18 + (tr.spikeActive ? 1.15 : (Math.random() - 0.5) * 0.07);
-        if (tr.lossHistory.length < 48 || Math.random() < 0.35) {
+        const baseLoss = 3.2 * Math.exp(-2.3 * pct) + 0.18 + (Math.random() - 0.5) * 0.06;
+        if (tr.lossHistory.length < 48 || Math.random() < 0.25) {
           tr.lossHistory.push(clamp(baseLoss, 0.12, 3.6));
           if (tr.lossHistory.length > 48) tr.lossHistory.shift();
         }
 
-        if (tr.spikeActive) {
-          tr.spikeCountdown -= rawDt; // Real-time 10s reaction window even at 3x/8x!
-          const btn = document.getElementById('btn-loss-spike');
-          btn.textContent = `LOSS SPIKE! Stabilize in ${Math.max(0, tr.spikeCountdown).toFixed(1)}s or Run Collapses!`;
-          if (tr.spikeCountdown <= 0) {
-            btn.classList.add('hidden');
+        // Single engineering stability check at 55% progress
+        if (!tr.stabilityChecked && pct >= 0.55) {
+          tr.stabilityChecked = true;
+          if (Math.random() > tr.stability) {
+            // Training diverged due to under-engineered cooling/kernels/brand reliability!
             if (state.techs.checkpointing) {
-              tr.spikeActive = false;
-              tr.progress = Math.max(0, tr.progress - tr.duration * 0.25);
+              const refund = Math.round(tr.upfrontCost * 0.65);
+              state.cash += refund;
+              state.training = null;
               Sound.alert();
-              addLog('Auto-Checkpoint restored after missed spike (-25% run progress).', 'warn');
+              spawnOrb('DIVERGED (CHECKPOINT SAVED 65%)', '#f59e0b', 0.42, 0.30);
+              addLog(`TRAINING DIVERGED: ${tr.name} failed stability (${Math.round(tr.stability * 100)}%). Elastic Checkpointing refunded ${fmtCash(refund)}!`, 'warn');
             } else {
-              // TOTAL RUN COLLAPSE!
               state.training = null;
               Sound.alert();
               spawnOrb('RUN DIVERGED (NaN)!', '#ef4444', 0.42, 0.30);
-              addLog(`GRADIENT COLLAPSE: ${tr.name} diverged to NaN! Lost ${fmtCash(tr.upfrontCost)} upfront investment.`, 'warn');
-              renderAll();
+              addLog(`GRADIENT DIVERGENCE: ${tr.name} collapsed at ${Math.round(tr.stability * 100)}% Stability! Upgrade cooling, Intex/Nvidio, Kernel Devs, or Checkpointing.`, 'warn');
             }
-          }
-        } else {
-          tr.spikeTimer -= dt;
-          if (tr.spikeTimer <= 0 && pct > 0.18 && pct < 0.86) {
-            if (state.staff.greg) {
-              tr.spikeBonus *= 1.08;
-              tr.spikeTimer = 99;
-              spawnOrb('GREG AUTO-STABILIZED', '#38bdf8', 0.45, 0.32);
-            } else {
-              tr.spikeActive = true;
-              tr.spikeCountdown = 10.0;
-              tr.spikeTimer = 99;
-              Sound.alert();
-              document.getElementById('btn-loss-spike').classList.remove('hidden');
-            }
+            renderAll();
           }
         }
 
         if (state.training && state.training.progress >= state.training.duration) finishTrainingRun();
       }
 
-      // Stage 2 & 3 Governance, Solvency & Living HQ Bubbles
+      // Stage 2 & 3 Governance, Solvency & Strategic Office Moments
       if (state.stage >= 2) {
         if (state.hqBubble) {
           state.hqBubble.remaining -= rawDt;
@@ -2630,14 +2666,12 @@
             if (missed.type === 'tension') {
               state.boardConfidence = clamp(state.boardConfidence - 5, 0, 100);
               addLog(`Unresolved office feud (${missed.label}): -5% Board Confidence.`, 'warn');
-            } else if (missed.type === 'hot_rack') {
-              addLog('Missed hot rack rebalance — cooling fans peaked briefly.', 'info');
             }
           }
         } else if (state.stage === 2 || state.viewMode === 'hq') {
           state.hqBubbleCooldown -= dt;
-          if (state.hqBubbleCooldown <= 0 && (getUsedDesks() > 0 || (state.ownedHw.rack_a100 || 0) > 0)) {
-            state.hqBubbleCooldown = 20 + Math.random() * 14;
+          if (state.hqBubbleCooldown <= 0 && getUsedDesks() > 0) {
+            state.hqBubbleCooldown = 140 + Math.random() * 90;
             spawnHqBubble();
           }
         }
@@ -2650,26 +2684,27 @@
             if (s.safetyDrain) safetyDelta -= s.safetyDrain;
           }
         }
-        state.safety = clamp(state.safety + safetyDelta * dt * 0.34, 0, 100);
+        state.safety = clamp(state.safety + safetyDelta * dt * 0.14, 0, 100);
 
-        let boardDelta = (state.teamRoles.ent_sales || 0) * 0.25 + (state.staff.claire ? 0.9 : 0) + (netRate >= 0 ? 0.08 : -0.55);
+        const cashPanic = netRate < 0 && (!state.training || state.cash < cs.burn * 35);
+        let boardDelta = (state.teamRoles.ent_sales || 0) * 0.25 + (state.staff.claire ? 0.9 : 0) + (cashPanic ? -0.65 : (netRate >= 0 ? 0.08 : -0.05));
         if (state.staff.viktor && state.safety < 40) boardDelta -= 1.3;
         if (state.publicTrust < 35) boardDelta -= 0.70;
-        if (getSotaMultiplier() < 0.70) boardDelta -= 0.45; // Board pressures you if lagging SOTA!
-        state.boardConfidence = clamp(state.boardConfidence + boardDelta * dt * 0.34, 0, 100);
+        if (getSotaMultiplier() < 0.70) boardDelta -= 0.50;
+        state.boardConfidence = clamp(state.boardConfidence + boardDelta * dt * 0.14, 0, 100);
 
         if (state.boardConfidence <= 0) { triggerEnding('board_coup'); return; }
         if (state.cash < 0) {
           if (state.bankruptcyGrace === 0 && state.speed > 1) setSpeed(1);
-          state.bankruptcyGrace += rawDt; // Real-time 12s grace window even at 3x/8x!
-          if (state.bankruptcyGrace >= 12) { triggerEnding('bankruptcy'); return; }
+          state.bankruptcyGrace += rawDt; // Real-time 15s grace window!
+          if (state.bankruptcyGrace >= 15) { triggerEnding('bankruptcy'); return; }
         } else state.bankruptcyGrace = 0;
       }
 
-      // Stage 3 Global Construction Timers, Flashpoint Auctions, Rivals & Singularity
+      // Stage 3 Global Construction Timers, Flashpoint Auctions, Rivals & Singularity (4-Hour Arc)
       if (state.stage === 3) {
         if (state.flashpoint) {
-          state.flashpoint.remaining -= rawDt; // Real-time 15s live auction!
+          state.flashpoint.remaining -= rawDt; // Real-time 25s live auction!
           if (state.flashpoint.remaining <= 0) {
             const fp = state.flashpoint;
             state.flashpoint = null;
@@ -2677,7 +2712,7 @@
               const reg = state.regions.find(r => r.id === fp.regionId);
               const rv = state.rivals.find(r => r.id === fp.rivalId);
               if (reg) reg.rivalGw = Number((reg.rivalGw + 2.5).toFixed(1));
-              if (rv) rv.progress = clamp(rv.progress + 2.2, 0, 99);
+              if (rv) rv.progress = clamp(rv.progress + 2.0, 0, 99);
               addLog(`FLASHPOINT LOST: ${rv ? rv.name : 'Rival'} seized 2.5 GW grid permit in ${reg ? reg.name : ''}!`, 'warn');
             } else if (fp.type === 'wafer_drop') {
               state.globalChipPool = Math.max(0, state.globalChipPool - 25);
@@ -2688,7 +2723,7 @@
         } else {
           state.flashpointCooldown -= dt;
           if (state.flashpointCooldown <= 0) {
-            state.flashpointCooldown = 26 + Math.random() * 14;
+            state.flashpointCooldown = 180 + Math.random() * 120;
             spawnGlobalFlashpoint();
           }
         }
@@ -2713,11 +2748,11 @@
         }
 
         chipRefillAccum += dt;
-        if (chipRefillAccum >= 20) {
+        if (chipRefillAccum >= 95) {
           chipRefillAccum = 0;
-          state.globalChipPool = Math.min(200, state.globalChipPool + 42);
+          state.globalChipPool = Math.min(200, state.globalChipPool + 35);
           const availRegs = state.regions.filter(r => !r.reqFusion && (r.maxGw - r.usedGw - r.rivalGw) >= 2);
-          if (availRegs.length > 0 && Math.random() < 0.60) {
+          if (availRegs.length > 0 && Math.random() < 0.55) {
             const r = availRegs[Math.floor(Math.random() * availRegs.length)];
             r.rivalGw = Number((r.rivalGw + 1.5).toFixed(1));
             addLog(`Rival lab locked 1.5 GW grid permit in ${r.name}!`, 'warn');
@@ -2726,10 +2761,10 @@
         }
 
         const dcCount = state.regions.reduce((s, r) => s + r.playerDcs, 0);
-        const dcScale = clamp(dcCount / 10, 0.12, 1.45);
-        const rsiMult = state.techs.rsi_core ? (1.0 + (1.05 + state.singularityPct * 0.012) * dcScale) : 1.0;
-        const globalComputeFactor = cs.globalEF > 0 ? Math.pow(cs.globalEF, 0.28) * 0.018 : 0;
-        const playerRate = (0.006 + globalComputeFactor + Math.sqrt(dcCount) * 0.028) * rsiMult;
+        const dcScale = clamp(dcCount / 18, 0.08, 1.35);
+        const rsiMult = state.techs.rsi_core ? (1.0 + (1.15 + state.singularityPct * 0.009) * dcScale) : 1.0;
+        const globalComputeFactor = cs.globalEF > 0 ? Math.pow(cs.globalEF, 0.22) * 0.00044 : 0;
+        const playerRate = (0.00022 + globalComputeFactor + Math.sqrt(dcCount) * 0.00054) * rsiMult;
         state.singularityPct = clamp(state.singularityPct + playerRate * dt, 0, 100);
 
         const ch = getCharter();
@@ -2749,7 +2784,7 @@
       }
 
       orbAccum += dt;
-      if (orbAccum >= 2.4) {
+      if (orbAccum >= 3.2) {
         orbAccum = 0;
         if (revRate > 0) spawnOrb(`+${fmtCash(revRate)}`, '#22c55e');
       }
@@ -2814,32 +2849,9 @@
       const pulse = Math.floor((now / 260) % 3);
       for (let b = 0; b < 3; b++) { ctx.fillStyle = b === pulse ? p.success : '#38bdf8'; ctx.fillRect(cx - 8 + b * 6, cy - 117 + b * 3, 5, 2); }
       drawIsoBox(ctx, cx - 22, cy - 96, 5, 5, 6, '#f8fafc', '#cbd5e1', '#e2e8f0');
-      const ocActive = state.overclockTimer > 0;
-      bedroomRigHitbox = { x: cx + 22, y: cy - 102, r: 34 };
-      drawIsoBox(ctx, cx + 32, cy - 100, 14, 18, 24, ocActive ? '#f59e0b' : '#475569', '#1e293b', ocActive ? '#b45309' : '#334155');
-      ctx.fillStyle = ocActive ? '#facc15' : (Math.sin(now * 0.01) > 0 ? p.success : p.accent);
+      drawIsoBox(ctx, cx + 32, cy - 100, 14, 18, 24, '#475569', '#1e293b', '#334155');
+      ctx.fillStyle = Math.sin(now * 0.01) > 0 ? p.success : p.accent;
       ctx.fillRect(cx + 35, cy - 112, 6, 3);
-      if (ocActive) {
-        const sp = 22 + Math.sin(now * 0.025) * 6;
-        ctx.beginPath(); ctx.arc(cx + 34, cy - 108, sp, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(245,158,11,0.55)'; ctx.lineWidth = 2; ctx.stroke();
-        ctx.fillStyle = '#f59e0b'; ctx.font = 'bold 10px sans-serif';
-        ctx.fillText(`OC +40% (${Math.ceil(state.overclockTimer)}s)`, cx + 6, cy - 134);
-      }
-
-      // Interactive Wall Breaker Box (sparks red/amber when overloaded!)
-      const brkX = cx + rx * 0.62, brkY = cy - ry * 1.38 - 38;
-      if (state.breakerSpark) {
-        breakerHitbox = { x: brkX + 6, y: brkY - 12, r: 26 };
-        const flash = Math.sin(now * 0.03) > 0;
-        drawIsoBox(ctx, brkX, brkY, 16, 8, 28, flash ? '#ef4444' : '#f59e0b', '#991b1b', '#dc2626');
-        ctx.beginPath(); ctx.arc(brkX + 6, brkY - 14, 18 + Math.sin(now * 0.02) * 5, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(239,68,68,0.28)'; ctx.fill();
-        ctx.fillStyle = '#facc15'; ctx.font = 'bold 10px sans-serif';
-        ctx.fillText('⚡ CLICK RESET!', brkX - 28, brkY - 34);
-      } else {
-        breakerHitbox = null;
-      }
 
       const rigVisuals = [];
       const addV = (id, per, tall) => {
@@ -2856,9 +2868,9 @@
         const col = i % 6, row = Math.floor(i / 6);
         const bx = cx - 88 + col * 32 + row * 16, by = cy - 30 + col * 10 - row * 18;
         const rv = rigVisuals[i];
-        ctx.strokeStyle = ocActive ? 'rgba(245,158,11,0.5)' : p.floorLine; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(cx, cy - 76); ctx.stroke();
+        ctx.strokeStyle = p.floorLine; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(cx, cy - 76); ctx.stroke();
         drawIsoBox(ctx, bx, by, 16, 14, rv.tall ? 24 : 15, rv.tall ? '#475569' : '#64748b', '#1e293b', '#334155');
-        ctx.fillStyle = ocActive ? '#f59e0b' : (Math.sin(now * 0.009 + i * 1.3) > -0.35 ? rv.col : '#475569');
+        ctx.fillStyle = Math.sin(now * 0.009 + i * 1.3) > -0.35 ? rv.col : '#475569';
         ctx.fillRect(bx + 3, by - (rv.tall ? 20 : 12), 5, 4);
       }
       if (state.techs.transformers) {
@@ -2874,7 +2886,7 @@
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, cy - ry * 2); ctx.strokeStyle = p.accent; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = p.muted; ctx.font = 'bold 11px sans-serif';
       ctx.fillText(`HEAD OFFICE · ${getUsedDesks()}/${state.deskCap} DESKS`, cx - rx * 0.86, cy - ry * 1.72);
-      ctx.fillText(state.hqMfuBurst > 0 ? `SERVER HALL · +14% MFU (${Math.ceil(state.hqMfuBurst)}s)` : 'SERVER HALL · RACKS', cx + rx * 0.14, cy - ry * 1.72);
+      ctx.fillText('SERVER HALL · RACKS', cx + rx * 0.14, cy - ry * 1.72);
 
       const hiredLegends = STAFF_ROSTER.filter(s => state.staff[s.id]);
       const teamTotal = Object.values(state.teamRoles).reduce((a, b) => a + b, 0);
@@ -2903,31 +2915,25 @@
       addR('rack_h100', 36, '#1e3a5f');
       addR('rack_b200', 42, '#78350f');
 
-      const rackCoords = [];
-      const hotRackIdx = (state.hqBubble && state.hqBubble.type === 'hot_rack') ? (state.hqBubble.rackIdx % Math.max(1, racks.length)) : -1;
       for (let i = 0; i < Math.min(24, racks.length); i++) {
         const col = i % 6, row = Math.floor(i / 6);
         const sx = cx + 26 + col * 24 + row * 14, sy = cy - 30 - row * 26 - col * 8;
         const r = racks[i];
-        rackCoords.push({ x: sx + 6, y: sy - r.h - 14 });
-        const isHot = i === hotRackIdx;
-        drawIsoBox(ctx, sx, sy, 13, 12, r.h, isHot ? '#ef4444' : r.cap, isHot ? '#991b1b' : p.rack, '#1e293b');
-        ctx.fillStyle = isHot ? '#facc15' : (Math.sin(now * 0.012 + i * 0.9) > -0.2 ? r.col : '#475569');
+        drawIsoBox(ctx, sx, sy, 13, 12, r.h, r.cap, p.rack, '#1e293b');
+        ctx.fillStyle = Math.sin(now * 0.012 + i * 0.9) > -0.2 ? r.col : '#475569';
         ctx.fillRect(sx + 2, sy - r.h + 5, 7, 3);
         ctx.fillRect(sx + 2, sy - r.h + 12, 7, 3);
         ctx.fillRect(sx + 2, sy - r.h + 19, 7, 3);
       }
 
-      // Living HQ Clickable Speech Bubble!
+      // Strategic Office Moment Speech Bubble (Eureka / Exec Feud only)
       if (state.hqBubble) {
         const b = state.hqBubble;
-        const anchor = b.type === 'hot_rack'
-          ? (rackCoords[hotRackIdx] || { x: cx + 80, y: cy - 85 })
-          : (deskCoords[b.legendIdx % Math.max(1, deskCoords.length)] || { x: cx - 75, y: cy - 85 });
+        const anchor = deskCoords[b.legendIdx % Math.max(1, deskCoords.length)] || { x: cx - 75, y: cy - 85 };
         const bx = clamp(anchor.x, 70, w - 70);
         const by = clamp(anchor.y - 12 + Math.sin(now * 0.008) * 3, 44, h - 55);
         hqBubbleHitbox = { x: bx, y: by, r: 34 };
-        const col = b.type === 'eureka' ? '#38bdf8' : (b.type === 'hot_rack' ? '#ef4444' : '#f59e0b');
+        const col = b.type === 'eureka' ? '#38bdf8' : '#f59e0b';
         ctx.beginPath(); ctx.arc(bx, by, 20 + Math.sin(now * 0.015) * 4, 0, Math.PI * 2);
         ctx.fillStyle = col + '33'; ctx.fill();
         ctx.fillStyle = p.light ? '#ffffff' : '#0f172a';
@@ -3137,28 +3143,7 @@
       document.getElementById('scene-title').textContent = titleMap[state.stage];
       document.getElementById('globe-hint').classList.toggle('hidden', !(state.stage === 3 && state.viewMode === 'globe'));
 
-      // Stage 1 Interactive Overclock & Sparking Breaker Overlays
-      const ocBtn = document.getElementById('btn-gpu-overclock');
-      if (state.stage === 1) {
-        ocBtn.classList.remove('hidden');
-        const hot = state.gpuHeat >= (state.ownedHw.ac_unit ? 85 : 68);
-        ocBtn.className = `absolute bottom-2.5 right-2.5 btn shadow-sm font-mono z-10 ${state.overclockTimer > 0 ? 'btn-warning' : (hot ? 'btn-danger' : '')}`;
-        ocBtn.textContent = state.overclockTimer > 0
-          ? `OC +40% (${Math.ceil(state.overclockTimer)}s · ${Math.round(state.gpuHeat)}% Heat)`
-          : `Overclock GPU (+40% · ${Math.round(state.gpuHeat)}% Heat${hot ? ' RISK!' : ''})`;
-      } else {
-        ocBtn.classList.add('hidden');
-      }
-
-      const brkBtn = document.getElementById('btn-breaker-spark');
-      if (state.stage === 1 && state.breakerSpark) {
-        brkBtn.classList.remove('hidden');
-        brkBtn.textContent = `BREAKER SPARKING! Reset (${Math.max(0, state.breakerSpark.remaining).toFixed(1)}s)`;
-      } else {
-        brkBtn.classList.add('hidden');
-      }
-
-      // Stage 2 Living Office Bubble Quick-Action Pill
+      // Stage 2 Strategic Office Moment Pill
       const bubBtn = document.getElementById('btn-hq-bubble');
       if (state.stage >= 2 && state.hqBubble && (state.stage === 2 || state.viewMode === 'hq')) {
         bubBtn.classList.remove('hidden');
@@ -3167,7 +3152,7 @@
         bubBtn.classList.add('hidden');
       }
 
-      // Stage 3 Live Global Flashpoint Banner
+      // Stage 3 Live Global Flashpoint Bar (Non-Overlapping)
       const fpBanner = document.getElementById('flashpoint-banner');
       if (state.stage === 3 && state.flashpoint) {
         fpBanner.classList.remove('hidden');
@@ -3188,10 +3173,7 @@
 
       const warnEl = document.getElementById('scene-warning');
       if (state.cash < 0 && state.stage >= 2) {
-        warnEl.textContent = `INSOLVENCY (${Math.max(0, 12 - state.bankruptcyGrace).toFixed(0)}s) — Raise Bridge!`;
-        warnEl.classList.remove('hidden');
-      } else if (state.stage === 1 && state.breakerOutage > 0) {
-        warnEl.textContent = `BREAKER OUTAGE (${Math.ceil(state.breakerOutage)}s) — Compute Halted!`;
+        warnEl.textContent = `INSOLVENCY (${Math.max(0, 15 - state.bankruptcyGrace).toFixed(0)}s) — Raise Bridge!`;
         warnEl.classList.remove('hidden');
       } else if (state.stage === 1 && state.missedBills > 0) {
         warnEl.textContent = `OVERDUE RENT (${state.missedBills}/2) — Pay Next Bill or Eviction!`;
@@ -3217,7 +3199,7 @@
         ms.classList.remove('hidden');
         if (state.stage === 1) {
           document.getElementById('milestone-title').textContent = 'L3 Few-Shot LLM Ready! Incorporate & Choose Lab Charter';
-          document.getElementById('milestone-desc').textContent = 'Receive $2.8M Series A, lease your first Data Center & HQ, and pick your permanent Charter.';
+          document.getElementById('milestone-desc').textContent = 'Receive $3.5M Series A, lease your first Data Center & HQ, and pick your permanent Charter.';
           document.getElementById('btn-advance-stage').textContent = 'Found AI Company →';
         } else {
           document.getElementById('milestone-title').textContent = 'L6 Superhuman Coder Ready! Launch Global Hyperscale';
@@ -3226,23 +3208,31 @@
         }
       } else ms.classList.add('hidden');
 
-      // Training Gamble Preview (Shows real cost + Wrapper Warning!)
+      // Training Gamble Preview (Shows real cost, Engineering Stability %, Data Wall & Wrapper Warning!)
       document.getElementById('stage1-train-controls').classList.toggle('hidden', state.stage !== 1);
       document.getElementById('stage2-train-controls').classList.toggle('hidden', state.stage === 1);
       const nextIQ = estimateNextModelIQ();
       const nextTier = getIntelligenceTier(nextIQ);
       const gainPct = Math.round(((nextIQ - state.bestIQ) / Math.max(1, state.bestIQ)) * 100);
       const trainCost = getTrainingUpfrontCost();
-      document.getElementById('est-iq').textContent = `${nextTier.code} · IQ ${fmtNum(nextIQ)} (+${gainPct}%)`;
+      const stabPct = Math.round(getRunStabilityChance() * 100);
+      const dataWall = getDataWallMult();
+      document.getElementById('est-iq').textContent = `${nextTier.code} · IQ ${fmtNum(nextIQ)} (+${gainPct}%) · ${stabPct}% Stable`;
       const verdictEl = document.getElementById('est-verdict');
       if (state.modelsShipped > 0 && gainPct < 12) {
         verdictEl.textContent = 'Warning: <+12% gain → Wrapper Flop Penalty!';
         verdictEl.style.color = 'var(--error)';
+      } else if (dataWall < 0.85) {
+        verdictEl.textContent = `DATA WALL (${Math.round(dataWall * 100)}% eff) — Hire Data Curators or Synthetic Data!`;
+        verdictEl.style.color = 'var(--warning)';
+      } else if (stabPct < 70) {
+        verdictEl.textContent = `High Divergence Risk (${100 - stabPct}%) — Improve cooling, kernels or Intex/Nvidio!`;
+        verdictEl.style.color = 'var(--warning)';
       } else if (gainPct >= 35) {
-        verdictEl.textContent = 'Breakthrough Leap! (1.75× Bonus)';
+        verdictEl.textContent = `Breakthrough Leap! (1.75× Bonus · ${stabPct}% Run Stability)`;
         verdictEl.style.color = 'var(--success)';
       } else {
-        verdictEl.textContent = 'Solid Upgrade · Lockout applies while running';
+        verdictEl.textContent = `Solid Upgrade · ${stabPct}% Stability · Inference lockout while active`;
         verdictEl.style.color = 'var(--muted-foreground)';
       }
       const trainBtn = document.getElementById('btn-start-train');
@@ -3262,21 +3252,21 @@
 
       if (state.stage === 1) {
         rivalBox.classList.add('hidden');
-        const c1 = !!state.techs.scaling_laws, c2 = state.bestIQ >= 145, c3 = state.cash >= 350000 && state.modelsShipped >= 3;
-        pct = ((c1 ? 34 : (state.techs.transformers ? 17 : 0)) + Math.min(33, (state.bestIQ / 145) * 33) + Math.min(33, (Math.max(0, state.cash) / 350000) * 33));
+        const c1 = !!state.techs.scaling_laws, c2 = state.bestIQ >= 175, c3 = state.cash >= 750000 && state.modelsShipped >= 5;
+        pct = ((c1 ? 34 : (state.techs.transformers ? 17 : 0)) + Math.min(33, (state.bestIQ / 175) * 33) + Math.min(33, (Math.max(0, state.cash) / 750000) * 33));
         cl.innerHTML = `
           <div class="flex justify-between gap-2"><span class="truncate">${c1 ? '✓' : '○'} Research Transformers &amp; Scaling Laws</span><span class="font-mono shrink-0">${c1 ? 'Done' : (state.techs.transformers ? '1/2' : '0/2')}</span></div>
-          <div class="flex justify-between gap-2"><span class="truncate">${c2 ? '✓' : '○'} Reach L3 Few-Shot LLM (IQ 145)</span><span class="font-mono shrink-0">${fmtNum(state.bestIQ)}/145</span></div>
-          <div class="flex justify-between gap-2"><span class="truncate">${c3 ? '✓' : '○'} Seed Capital ($350K) &amp; 3 Models</span><span class="font-mono shrink-0">${fmtCash(state.cash)} · ${state.modelsShipped}/3</span></div>
+          <div class="flex justify-between gap-2"><span class="truncate">${c2 ? '✓' : '○'} Reach L3 Few-Shot LLM (IQ 175)</span><span class="font-mono shrink-0">${fmtNum(state.bestIQ)}/175</span></div>
+          <div class="flex justify-between gap-2"><span class="truncate">${c3 ? '✓' : '○'} Seed Capital ($750K) &amp; 5 Models</span><span class="font-mono shrink-0">${fmtCash(state.cash)} · ${state.modelsShipped}/5</span></div>
         `;
       } else if (state.stage === 2) {
         rivalBox.classList.add('hidden');
-        const c1 = !!state.techs.auto_agents, c2 = state.bestIQ >= 2200, c3 = state.cash >= 120e6;
-        pct = ((c1 ? 34 : 0) + Math.min(33, (state.bestIQ / 2200) * 33) + Math.min(33, (Math.max(0, state.cash) / 120e6) * 33));
+        const c1 = !!state.techs.auto_agents, c2 = state.bestIQ >= 2800, c3 = state.cash >= 650e6;
+        pct = ((c1 ? 34 : 0) + Math.min(33, (state.bestIQ / 2800) * 33) + Math.min(33, (Math.max(0, state.cash) / 650e6) * 33));
         cl.innerHTML = `
           <div class="flex justify-between gap-2"><span class="truncate">${c1 ? '✓' : '○'} Unlock AI Researcher Swarm (2027)</span><span class="font-mono shrink-0">${c1 ? 'Done' : 'Research'}</span></div>
-          <div class="flex justify-between gap-2"><span class="truncate">${c2 ? '✓' : '○'} Reach L6 Superhuman Coder (IQ 2.2K)</span><span class="font-mono shrink-0">${fmtNum(state.bestIQ)}/2.2K</span></div>
-          <div class="flex justify-between gap-2"><span class="truncate">${c3 ? '✓' : '○'} Global Expansion Capital ($120M)</span><span class="font-mono shrink-0">${fmtCash(state.cash)}/$120M</span></div>
+          <div class="flex justify-between gap-2"><span class="truncate">${c2 ? '✓' : '○'} Reach L6 Superhuman Coder (IQ 2.8K)</span><span class="font-mono shrink-0">${fmtNum(state.bestIQ)}/2.8K</span></div>
+          <div class="flex justify-between gap-2"><span class="truncate">${c3 ? '✓' : '○'} Global Expansion Capital ($650M)</span><span class="font-mono shrink-0">${fmtCash(state.cash)}/$650M</span></div>
         `;
       } else {
         pct = state.singularityPct;
@@ -3857,24 +3847,22 @@
     }
 
     document.getElementById('btn-overclock').addEventListener('click', () => triggerStepBatch());
-    document.getElementById('btn-gpu-overclock').addEventListener('click', triggerGpuOverclock);
-    document.getElementById('btn-breaker-spark').addEventListener('click', resetSparkingBreaker);
     document.getElementById('btn-hq-bubble').addEventListener('click', clickHqBubble);
     document.getElementById('btn-start-train').addEventListener('click', startTrainingRun);
-    document.getElementById('btn-loss-spike').addEventListener('click', stabilizeLossSpike);
     document.getElementById('btn-advance-stage').addEventListener('click', advanceStage);
     document.getElementById('btn-view-hq').addEventListener('click', () => { state.viewMode = 'hq'; Sound.click(); renderHUD(); });
     document.getElementById('btn-view-globe').addEventListener('click', () => { state.viewMode = 'globe'; Sound.click(); renderHUD(); });
 
-    const speeds = [1, 3, 8];
+    const speeds = [1, 2, 4];
     document.getElementById('btn-speed').addEventListener('click', () => { setSpeed(speeds[(speeds.indexOf(state.speed) + 1) % speeds.length]); Sound.click(); });
-    document.getElementById('btn-theme').addEventListener('click', (e) => {
-      const isLight = document.documentElement.classList.toggle('light');
-      e.target.textContent = isLight ? 'Dark' : 'Light';
-      window.dispatchEvent(new Event('themechange'));
-    });
+    document.getElementById('btn-save').addEventListener('click', openSaveModal);
     document.getElementById('btn-mute').addEventListener('click', (e) => { Sound.muted = !Sound.muted; e.target.textContent = Sound.muted ? 'SFX Off' : 'SFX On'; });
-    document.getElementById('btn-reset').addEventListener('click', () => { state = createInitialState(0); resetUIAfterNewRun(); renderAll(); });
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      try { if (window.localStorage) localStorage.removeItem(SAVE_KEY); } catch (_) {}
+      state = createInitialState(0);
+      resetUIAfterNewRun();
+      renderAll();
+    });
 
     document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => { state.activeTab = btn.dataset.tab; Sound.click(); renderTab(); }));
     document.getElementById('rng-compute-split').addEventListener('input', (e) => {
@@ -3904,14 +3892,6 @@
     sceneCanvas.addEventListener('pointerdown', (e) => {
       const rect = sceneCanvas.getBoundingClientRect();
       const x = e.clientX - rect.left, y = e.clientY - rect.top;
-      if (state.stage === 1) {
-        if (breakerHitbox && Math.hypot(x - breakerHitbox.x, y - breakerHitbox.y) <= breakerHitbox.r) {
-          resetSparkingBreaker(); return;
-        }
-        if (bedroomRigHitbox && Math.hypot(x - bedroomRigHitbox.x, y - bedroomRigHitbox.y) <= bedroomRigHitbox.r) {
-          triggerGpuOverclock(); return;
-        }
-      }
       if ((state.stage === 2 || (state.stage === 3 && state.viewMode === 'hq')) && hqBubbleHitbox) {
         if (Math.hypot(x - hqBubbleHitbox.x, y - hqBubbleHitbox.y) <= hqBubbleHitbox.r) {
           clickHqBubble(); return;
@@ -3946,8 +3926,22 @@
       if (uiAccum >= 0.25) { uiAccum = 0; renderHUD(); updateTabLiveState(); }
       requestAnimationFrame(loop);
     }
+    loadGame();
     renderAll();
     requestAnimationFrame(loop);
+
+    // Standalone Dark/Light theme toggle
+    (function() {
+      const btn = document.getElementById("btn-theme");
+      if (!btn) return;
+      const saved = localStorage.getItem("scaling_law_theme");
+      if (saved === "light") { document.documentElement.classList.add("light"); btn.textContent = "Theme: Light"; }
+      btn.addEventListener("click", () => {
+        const isLight = document.documentElement.classList.toggle("light");
+        btn.textContent = isLight ? "Theme: Light" : "Theme: Dark";
+        try { localStorage.setItem("scaling_law_theme", isLight ? "light" : "dark"); } catch (_) {}
+      });
+    })();
   </script>
 </body>
 </html>
