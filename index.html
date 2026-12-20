@@ -257,12 +257,16 @@
 
             <!-- OVERLAY: LIVE LOSS CURVE MINI-PANEL -->
             <div id="loss-overlay"
-                 class="hidden absolute bottom-2.5 left-2.5 subpanel px-2.5 py-1.5 w-[224px] shadow-sm z-10">
+                 class="hidden absolute bottom-2.5 left-2.5 subpanel px-2.5 py-1.5 w-[260px] shadow-sm z-10">
               <div class="flex items-center justify-between text-xs mb-1">
                 <span id="loss-model-name" class="font-bold truncate">Training...</span>
                 <span id="loss-val" class="font-mono tabular text-[var(--muted-foreground)]">loss 2.40</span>
               </div>
-              <canvas id="loss-canvas" width="200" height="36" class="w-full block"></canvas>
+              <canvas id="loss-canvas" width="236" height="48" class="w-full block"></canvas>
+              <div class="flex items-center justify-between text-[11px] mt-0.5">
+                <span class="text-[var(--muted-foreground)]" title="Dashed line: scaling-law forecast. Solid line: actual loss. Orange ticks: checkpoint reviews.">vs forecast</span>
+                <span id="loss-fc" class="font-mono tabular font-semibold"></span>
+              </div>
               <div class="progress-track mt-1">
                 <div id="loss-progress" class="progress-fill" style="width: 0%; background: var(--primary);"></div>
               </div>
@@ -279,6 +283,26 @@
                  class="hidden absolute bottom-2.5 right-2.5 subpanel px-2 py-1 text-xs text-[var(--muted-foreground)]">
               Drag globe · Click pin to build DC
             </div>
+          </div>
+        </div>
+
+        <!-- GPU POOL: WHO IS USING YOUR COMPUTE -->
+        <div class="panel px-3 py-2 space-y-1.5">
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <span class="font-bold uppercase tracking-wider text-[var(--muted-foreground)]">GPU Pool</span>
+            <span id="pool-summary" class="font-mono tabular text-[var(--muted-foreground)] truncate"></span>
+          </div>
+          <div class="flex h-3.5 rounded-md overflow-hidden" style="background: var(--secondary);">
+            <div id="pool-seg-train" class="h-full transition-all" style="background: var(--primary); width: 0%;"></div>
+            <div id="pool-seg-jobs" class="h-full transition-all" style="background: var(--warning); width: 0%;"></div>
+            <div id="pool-seg-exps" class="h-full transition-all" style="background: var(--chart-2); width: 0%;"></div>
+            <div id="pool-seg-free" class="h-full transition-all" style="background: var(--success); opacity: 0.55; width: 100%;"></div>
+          </div>
+          <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[var(--muted-foreground)]">
+            <span><span class="inline-block w-2 h-2 rounded-sm mr-1" style="background: var(--primary);"></span>Training <strong id="pool-lbl-train" class="font-mono text-[var(--foreground)]">0%</strong></span>
+            <span><span class="inline-block w-2 h-2 rounded-sm mr-1" style="background: var(--warning);"></span>Contracts <strong id="pool-lbl-jobs" class="font-mono text-[var(--foreground)]">0%</strong></span>
+            <span><span class="inline-block w-2 h-2 rounded-sm mr-1" style="background: var(--chart-2);"></span>Experiments <strong id="pool-lbl-exps" class="font-mono text-[var(--foreground)]">0%</strong></span>
+            <span><span class="inline-block w-2 h-2 rounded-sm mr-1" style="background: var(--success); opacity: 0.55;"></span>Free, serving <span id="pool-serving-word">rental</span> <strong id="pool-lbl-free" class="font-mono text-[var(--foreground)]">100%</strong></span>
           </div>
         </div>
 
@@ -311,18 +335,19 @@
                   </select>
                 </label>
               </div>
-              <div class="text-xs text-[var(--muted-foreground)]">
-                Warning: Training locks <strong>70%</strong> of GPU rental revenue while running.
-              </div>
             </div>
 
             <!-- STAGE 2/3 GDT-STYLE ALLOCATION SLIDERS -->
-            <div id="stage2-train-controls" class="hidden space-y-1.5 text-xs">
+            <!-- RUN SIZE: SHARE OF THE GPU POOL THIS RUN RESERVES (ALL STAGES) -->
+            <div class="space-y-0.5 text-xs">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-[var(--muted-foreground)]">Training Split (while active)</span>
-                <span id="lbl-compute-split" class="font-mono tabular font-semibold whitespace-nowrap">50% Rev / 50% Train</span>
+                <span class="text-[var(--muted-foreground)]">Run size (bigger = smarter, fewer free GPUs)</span>
+                <span id="lbl-compute-split" class="font-mono tabular font-semibold whitespace-nowrap">50% of GPUs</span>
               </div>
-              <input id="rng-compute-split" type="range" min="15" max="85" value="50" class="w-full" />
+              <input id="rng-compute-split" type="range" min="15" max="85" step="5" value="50" class="w-full" />
+            </div>
+
+            <div id="stage2-train-controls" class="hidden space-y-1.5 text-xs">
 
               <div class="grid grid-cols-3 gap-2">
                 <label class="block">
@@ -417,7 +442,7 @@
       <aside class="lg:col-span-5 panel flex flex-col min-w-0">
         <div id="tab-strip" class="p-1.5 border-b border-[var(--card-border)] flex items-center gap-1 overflow-x-auto scroll-thin">
           <button class="tab-btn active" data-tab="hardware">Hardware</button>
-          <button class="tab-btn" data-tab="contracts">Revenue</button>
+          <button class="tab-btn" data-tab="contracts">Contracts</button>
           <button class="tab-btn" data-tab="research">Research</button>
           <button class="tab-btn hidden" data-tab="staff" id="tab-btn-staff">Talent</button>
           <button class="tab-btn hidden" data-tab="global" id="tab-btn-global">Globe</button>
@@ -735,7 +760,6 @@
         speed: 1,
         paused: false,
         gameOver: false,
-        autoRepeatContracts: false,
 
         simTime: 0,
         year: 2016.0,
@@ -779,12 +803,15 @@
         sliderSaf: 20,
         gtmChannel: 'api',
 
-        contracts: [
-          { id: 'c1', name: 'Medical X-Ray Vision Classifier', reqIQ: 10, duration: 85, progress: 0, reward: 1450, rp: 18, active: false },
-          { id: 'c2', name: 'E-Commerce Sentiment & Support RNN', reqIQ: 20, duration: 120, progress: 0, reward: 4600, rp: 38, active: false },
-          { id: 'c3', name: 'Micro-SaaS Copywriting Wrapper', reqIQ: 55, duration: 155, progress: 0, reward: 21000, rp: 80, active: false },
-          { id: 'c4', name: 'Per-1M-Token Code Completion API', reqIQ: 105, duration: 195, progress: 0, reward: 76000, rp: 150, active: false },
-        ],
+        // GPU pool: training runs, client contracts and research experiments all reserve a share of one cluster
+        contractOffers: [],
+        jobs: [],          // accepted contracts: { id, client, job, share, work, progress, pay, rp, grade, reqIQ }
+        experiments: [],   // running research: { techId, share, work, progress }
+        clientLoyalty: {},
+        retainers: [],     // { client, rate } recurring income from clients you over-delivered for
+        offerTimer: 3,
+        offerSeq: 0,
+        offersStage: 0,    // which stage the board was last stocked for
         rentComputeActive: true,
 
         training: null,
@@ -1137,22 +1164,24 @@
       return base;
     }
 
-    function getRevenueRate() {
+    // servingShare: the share of the GPU pool left serving rental/API traffic. Omit it for the live
+    // rate (whatever training, contracts and experiments leave free, plus client retainers).
+    function getRevenueRate(servingShare) {
+      const live = servingShare === undefined;
+      const serving = live ? getServingShare() : servingShare;
       const cs = getComputeStats();
       const sotaMult = getSotaMultiplier();
       let rev = 0;
 
       if (state.stage === 1) {
         if (state.rentComputeActive) {
-          // TRAINING LOCKOUT: Active Stage 1 training locks 70% of GPU rental output!
-          const lockout = state.training ? 0.30 : 1.0;
-          rev = Math.pow(Math.max(1, cs.effectiveTF), 0.50) * (0.75 + Math.pow(state.bestIQ, 0.63) * 0.24) * lockout * sotaMult * cs.revEdge;
+          // Only the GPUs nobody reserved earn rental income
+          rev = Math.pow(Math.max(1, cs.effectiveTF), 0.50) * (0.75 + Math.pow(state.bestIQ, 0.63) * 0.24) * serving * sotaMult * cs.revEdge;
         }
         if (state.techs.chat_wrapper) rev *= 1.65;
       } else {
-        // When idle, 100% of racks serve inference! While training, only computeSplit% serve inference!
-        const infRatio = state.training ? (state.computeSplit / 100) : 1.0;
-        const infCompute = Math.max(1, cs.effectiveTF * infRatio);
+        // Free racks serve inference; reserved racks (training, contracts, experiments) don't
+        const infCompute = Math.max(1, cs.effectiveTF * Math.max(0.02, serving));
         let base = state.stage === 3
           ? Math.pow(infCompute, 0.35) * Math.pow(Math.max(10, state.bestIQ), 0.46) * 320.0
           : Math.pow(infCompute, 0.41) * Math.pow(Math.max(10, state.bestIQ), 0.60) * 16.5;
@@ -1186,13 +1215,14 @@
 
       if (state.keynoteSurge > 0) rev *= 1.35;
       if (state.activeShock && state.activeShock.revMult) rev *= state.activeShock.revMult;
+      if (live) rev += getRetainerRate();
       return rev;
     }
 
     function getTokenomics() {
       const cs = getComputeStats();
       const rev = getRevenueRate();
-      const infRatio = state.stage === 1 ? (state.training ? 0.30 : 0.70) : (state.training ? state.computeSplit / 100 : 1.0);
+      const infRatio = Math.max(0.02, getServingShare());
       let tokMult = 1.0;
       for (const tech of RESEARCH_TECHS) if (state.techs[tech.id] && tech.tokMult) tokMult *= tech.tokMult;
       const tokPerSec = Math.max(110, Math.pow(Math.max(1, cs.effectiveTF * infRatio), 0.76) * 16 * tokMult);
@@ -1212,16 +1242,18 @@
       if (state.stage === 1) {
         return getDatasetProfile().cost;
       }
-      const trainFrac = (100 - state.computeSplit) / 100;
+      const trainFrac = getTrainShare();
+      const fullRev = getRevenueRate(1);
       const base = state.stage === 2
-        ? Math.max(380000, getRevenueRate() * 28 * trainFrac)
-        : Math.max(1.2e9, getRevenueRate() * 34 * trainFrac);
+        ? Math.max(380000, fullRev * 28 * trainFrac)
+        : Math.max(1.2e9, fullRev * 34 * trainFrac);
       return Math.round(base * (state.staff.feilin ? 1.12 : 1.0) * getDatasetProfile().costMult);
     }
 
     function estimateNextModelIQ() {
       const cs = getComputeStats();
-      const trainRatio = state.stage === 1 ? 1.0 : (100 - state.computeSplit) / 100;
+      // Bigger runs (a larger share of the GPU pool) make smarter models. Stage 1's default 50% run matches the old full-rig run.
+      const trainRatio = state.stage === 1 ? getTrainShare() * 2 : getTrainShare();
       const trainTF = Math.max(1, cs.effectiveTF * trainRatio);
       let dsBonus = 1.0;
       let typeBonus = 1.0;
@@ -1265,6 +1297,238 @@
         y: clamp(yNorm !== null ? yNorm * h : (0.36 + (orbLane % 3) * 0.12) * h, 42, h - 36),
         vy: -30 - Math.random() * 14, vx: (Math.random() - 0.5) * 8, alpha: 1, life: 1.35
       });
+    }
+
+    // ---------- GPU POOL: TRAINING, CONTRACTS & EXPERIMENTS SHARE ONE CLUSTER ----------
+    // Every job reserves a share of your GPUs. Whatever nobody reserved serves rental/API traffic.
+    function getTrainShare() { return clamp((100 - state.computeSplit) / 100, 0.15, 0.85); }
+    function getPoolUsage() {
+      const train = state.training ? (state.training.share || getTrainShare()) : 0;
+      const jobs = (state.jobs || []).reduce((sum, j) => sum + j.share, 0);
+      const exps = (state.experiments || []).reduce((sum, e) => sum + e.share, 0);
+      const used = train + jobs + exps;
+      return { train, jobs, exps, used, free: clamp(1 - used, 0, 1) };
+    }
+    function getServingShare() { return getPoolUsage().free; }
+    function poolFits(share) { return getPoolUsage().used + share <= 1.0001; }
+    function pctTxt(share) { return `${Math.round(share * 100)}%`; }
+    function fmtDur(sec) {
+      sec = Math.max(0, Math.round(sec));
+      return sec >= 90 ? `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, '0')}s` : `${sec}s`;
+    }
+    function getRetainerRate() { return (state.retainers || []).reduce((sum, r) => sum + r.rate, 0); }
+
+    // ---------- CONTRACT BOARD: EXPIRING CLIENT OFFERS, SERVED BY YOUR BEST MODEL ----------
+    const CONTRACT_CLIENTS = {
+      1: [
+        ['Riverside Radiology', 'X-ray triage classifier'], ['ShopFast', 'Review sentiment model'],
+        ['Credit Union', 'Fraud-flag model'], ['Indie Game Studio', 'NPC dialogue model'],
+        ['Boutique Law Firm', 'Contract clause tagger'], ['Ag-Tech Startup', 'Crop disease vision'],
+        ['Podcast Network', 'Transcript summariser'], ['University Lab', 'Protein sequence baseline'],
+        ['Local Newspaper', 'Headline A/B predictor'], ['Dental Chain', 'Appointment no-show model']
+      ],
+      2: [
+        ['Fortune 500 Bank', 'Compliance copilot'], ['Hospital Network', 'Clinical notes model'],
+        ['Game Publisher', 'Live NPC agents'], ['Logistics Giant', 'Route-planning agent'],
+        ['Satellite Startup', 'Imagery analyst'], ['Big-Box Retailer', 'Support agent fleet'],
+        ['Pharma Co.', 'Molecule screening run'], ['Government Agency', 'Document translation'],
+        ['Insurance Major', 'Claims triage agent'], ['Media Conglomerate', 'Dubbing & captioning']
+      ],
+      3: [
+        ['G7 Treasury', 'Macro forecasting swarm'], ['Global Pharma', 'Drug discovery sweep'],
+        ['Megacity', 'Traffic & grid optimiser'], ['Space Agency', 'Mission planning AI'],
+        ['Reinsurer', 'Climate risk model'], ['Chip Foundry', 'Lithography optimiser'],
+        ['Fusion Consortium', 'Plasma control policy'], ['Sovereign Fund', 'Portfolio agent swarm']
+      ]
+    };
+    const CONTRACT_KINDS = {
+      easy:    { label: 'Routine', reqMin: 0.40, reqSpan: 0.20, share: 0.20, dur: 55,  payMult: 1.00, expires: 110 },
+      fit:     { label: 'Standard', reqMin: 0.80, reqSpan: 0.25, share: 0.30, dur: 85,  payMult: 1.15, expires: 95 },
+      stretch: { label: 'Stretch', reqMin: 1.10, reqSpan: 0.25, share: 0.40, dur: 115, payMult: 1.55, expires: 100 },
+      rush:    { label: 'Rush', reqMin: 0.55, reqSpan: 0.30, share: 0.50, dur: 40,  payMult: 1.90, expires: 45 }
+    };
+
+    // $/s a contract holding `share` of the GPUs pays: ~1.8× the serving revenue those GPUs would have earned
+    // (serving income is concave in compute from Stage 2 on), scaled up for harder jobs.
+    function contractRate(reqIQ, share) {
+      const full = getRevenueRate(1);
+      const exp = state.stage === 1 ? 1 : (state.stage === 2 ? 0.41 : 0.35);
+      const lost = state.stage === 1 ? full * share : full * (1 - Math.pow(1 - share, exp));
+      const serving = lost * 1.8 * Math.pow(reqIQ / Math.max(10, state.bestIQ), 0.8);
+      const s1 = 1.4 * Math.pow(Math.max(8, reqIQ), 1.2) * (share / 0.30);
+      return Math.max(state.stage === 1 ? s1 : 0, serving);
+    }
+
+    function getContractGrade(reqIQ) {
+      const ratio = state.bestIQ / Math.max(1, reqIQ);
+      if (ratio >= 1.5) return { key: 'exceed', label: 'Will exceed', speed: 1.25, color: 'var(--success)', ratio };
+      if (ratio >= 1.0) return { key: 'deliver', label: 'Can deliver', speed: 1.0, color: 'var(--primary)', ratio };
+      if (ratio >= 0.75) return { key: 'shaky', label: 'Shaky (40% rejection risk)', speed: 0.85, color: 'var(--warning)', ratio };
+      return { key: 'unable', label: `Needs IQ ${fmtNum(Math.ceil(reqIQ * 0.75))}+`, speed: 0, color: 'var(--error)', ratio };
+    }
+
+    function makeContractOffer(kindKey) {
+      const kinds = ['easy', 'fit', 'fit', 'stretch', 'stretch', 'rush'];
+      kindKey = kindKey || kinds[Math.floor(Math.random() * kinds.length)];
+      const k = CONTRACT_KINDS[kindKey];
+      const pool = CONTRACT_CLIENTS[state.stage] || CONTRACT_CLIENTS[1];
+      const taken = new Set([...state.contractOffers, ...state.jobs].map(o => o.client));
+      const free = pool.filter(c => !taken.has(c[0]));
+      const [client, job] = (free.length ? free : pool)[Math.floor(Math.random() * (free.length || pool.length))];
+      const reqIQ = Math.max(8, Math.round(Math.max(10, state.bestIQ) * (k.reqMin + Math.random() * k.reqSpan)));
+      const share = clamp(Math.round((k.share + (Math.random() - 0.5) * 0.1) * 20) / 20, 0.10, 0.60);
+      const stageDur = state.stage === 1 ? 1 : (state.stage === 2 ? 1.6 : 2.0);
+      const dur = k.dur * stageDur * (0.85 + Math.random() * 0.3);
+      const effTF = Math.max(1, getComputeStats().effectiveTF);
+      const pay = Math.round(contractRate(reqIQ, share) * k.payMult * dur);
+      const rp = Math.max(5, Math.round(getRPRate() * dur * 0.5 * (share / 0.30)));
+      state.offerSeq = (state.offerSeq || 0) + 1;
+      return { id: `k${state.offerSeq}`, kind: kindKey, client, job, reqIQ, share, work: dur * share * effTF, pay, rp,
+               expires: k.expires * (0.85 + Math.random() * 0.3), life: 0 };
+    }
+
+    function seedContractOffers() {
+      state.contractOffers = [];
+      state.contractOffers.push(makeContractOffer('easy'));
+      state.contractOffers.push(makeContractOffer('fit'));
+      state.contractOffers.push(makeContractOffer('stretch'));
+      state.offerTimer = 20;
+    }
+
+    function jobEta(job) {
+      const rate = job.share * Math.max(1, getComputeStats().effectiveTF) * (job.speed || 1);
+      return (job.work - job.progress) / rate;
+    }
+
+    function acceptContract(id) {
+      const o = state.contractOffers.find(x => x.id === id);
+      if (!o) return;
+      const g = getContractGrade(o.reqIQ);
+      if (g.key === 'unable') { Sound.alert(); addLog(`${o.client} needs a smarter model (IQ ${fmtNum(o.reqIQ)}).`, 'warn'); return; }
+      if (!poolFits(o.share)) { Sound.alert(); addLog(`Not enough free GPUs for ${o.client} (needs ${pctTxt(o.share)}, ${pctTxt(getServingShare())} free).`, 'warn'); return; }
+      state.contractOffers = state.contractOffers.filter(x => x.id !== id);
+      // Clients pay a 25% deposit on signing, the rest on delivery
+      const deposit = Math.round(o.pay * 0.25);
+      state.cash += deposit; state.totalEarned += deposit;
+      state.jobs.push({ id: o.id, client: o.client, job: o.job, kind: o.kind, reqIQ: o.reqIQ, share: o.share, work: o.work, progress: 0,
+                        pay: o.pay - deposit, rp: o.rp, grade: g.key, speed: g.speed });
+      Sound.click();
+      spawnOrb(`+${fmtCash(deposit)} deposit`, '#22c55e');
+      addLog(`Signed ${o.client}: ${o.job} (${pctTxt(o.share)} of GPUs · ${fmtCash(deposit)} deposit, ${fmtCash(o.pay - deposit)} on delivery).`, 'info');
+      renderAll();
+    }
+
+    function cancelContract(id) {
+      const j = state.jobs.find(x => x.id === id);
+      if (!j) return;
+      state.jobs = state.jobs.filter(x => x.id !== id);
+      state.publicTrust = clamp(state.publicTrust - 2, 0, 100);
+      state.clientLoyalty[j.client] = 0;
+      Sound.alert();
+      addLog(`Walked away from ${j.client}'s ${j.job}. They won't forget it (-2 Trust).`, 'warn');
+      renderAll();
+    }
+
+    function completeContract(j) {
+      state.jobs = state.jobs.filter(x => x !== j);
+      let pay = j.pay, rp = j.rp;
+      let msg, tone = 'good';
+      if (j.grade === 'shaky' && Math.random() < 0.40) {
+        pay = Math.round(pay * 0.15); rp = Math.round(rp * 0.5);
+        state.publicTrust = clamp(state.publicTrust - 1, 0, 100);
+        state.clientLoyalty[j.client] = 0;
+        msg = `${j.client} REJECTED your ${j.job}: your model wasn't good enough. Paid ${fmtCash(pay)} kill fee (-1 Trust).`;
+        tone = 'warn';
+      } else if (j.grade === 'exceed') {
+        pay = Math.round(pay * 1.33); // +25% bonus on the whole contract value
+        const loyal = (state.clientLoyalty[j.client] || 0) + 1;
+        state.clientLoyalty[j.client] = loyal;
+        msg = `${j.client} is thrilled with ${j.job}: +${fmtCash(pay)} incl. 25% bonus, +${fmtNum(rp)} RP.`;
+        if (loyal >= 2 && !state.retainers.some(r => r.client === j.client) && state.retainers.length < 4) {
+          const rate = Math.max(1, pay * 0.0033);
+          state.retainers.push({ client: j.client, rate });
+          msg += ` They signed a RETAINER: +${fmtCash(rate)}/s forever.`;
+          spawnOrb(`RETAINER: ${j.client}`, '#22c55e', 0.5, 0.3);
+        }
+      } else {
+        msg = `Delivered ${j.job} to ${j.client}: +${fmtCash(pay)}, +${fmtNum(rp)} RP.`;
+      }
+      state.cash += pay; state.totalEarned += pay; state.rp += rp;
+      state.contractsCompleted += 1;
+      Sound.buy();
+      spawnOrb(`+${fmtCash(pay)}`, tone === 'good' ? '#22c55e' : '#f59e0b');
+      addLog(msg, tone);
+    }
+
+    function tickContracts(dt) {
+      let changed = false;
+      if (state.offersStage !== state.stage) {
+        // New era, new clients: wrap up the old jobs and restock the board
+        for (const j of [...state.jobs]) {
+          state.cash += j.pay; state.totalEarned += j.pay; state.rp += j.rp;
+          addLog(`Wrapped up ${j.client}'s ${j.job} on the way out (+${fmtCash(j.pay)}).`, 'good');
+        }
+        state.jobs = [];
+        state.offersStage = state.stage;
+        seedContractOffers();
+        changed = true;
+      }
+      const effTF = Math.max(1, getComputeStats().effectiveTF);
+      for (const j of [...state.jobs]) {
+        j.progress += j.share * effTF * (j.speed || 1) * dt;
+        if (j.progress >= j.work) { completeContract(j); changed = true; }
+      }
+      for (const o of [...state.contractOffers]) {
+        o.life += dt;
+        if (o.life >= o.expires) { state.contractOffers = state.contractOffers.filter(x => x !== o); changed = true; }
+      }
+      state.offerTimer -= dt;
+      if (state.offerTimer <= 0) {
+        state.offerTimer = 24 + Math.random() * 18;
+        if (state.contractOffers.length < 4) {
+          // Always keep at least one job on the board your current model can actually do
+          const doable = state.contractOffers.some(x => getContractGrade(x.reqIQ).ratio >= 1);
+          const o = makeContractOffer(doable ? null : 'easy');
+          state.contractOffers.push(o);
+          if (o.kind === 'rush' || o.kind === 'stretch') addLog(`New ${CONTRACT_KINDS[o.kind].label.toLowerCase()} offer: ${o.client} wants ${o.job} (${fmtCash(o.pay)}).`, 'info');
+          changed = true;
+        }
+      }
+      if (changed && state.activeTab === 'contracts' && !isModalOpen()) renderTab();
+    }
+
+    // ---------- RESEARCH EXPERIMENTS: EVERY TECH NEEDS GPU TIME TO PROVE OUT ----------
+    const EXPERIMENT_MODES = {
+      fast: { label: 'Fast', share: 0.40 },
+      lean: { label: 'Lean', share: 0.15 }
+    };
+    // Experiment length in seconds when run on 25% of today's GPUs
+    function getExperimentBaseDur(tech) {
+      const same = RESEARCH_TECHS.filter(t => t.stage === tech.stage);
+      const idx = Math.max(0, same.indexOf(tech));
+      return tech.stage === 1 ? 45 + idx * 22 : (tech.stage === 2 ? 110 + idx * 20 : 170 + idx * 35);
+    }
+    function getExperimentEta(tech, share) {
+      return getExperimentBaseDur(tech) * 0.25 / share;
+    }
+    function getResearchCashCost(t) {
+      let disc = 1.0;
+      if (state.staff.darius && (t.id === 'bio_cure' || t.id === 'fusion_smr')) disc *= 0.6;
+      if (state.staff.jim && t.id === 'custom_asic') disc *= 0.7;
+      return Math.round(t.cashCost * disc);
+    }
+    function isExperimentRunning(id) { return state.experiments.some(e => e.techId === id); }
+
+    function tickExperiments(dt) {
+      const effTF = Math.max(1, getComputeStats().effectiveTF);
+      for (const e of [...state.experiments]) {
+        e.progress += e.share * effTF * dt;
+        if (e.progress >= e.work) {
+          state.experiments = state.experiments.filter(x => x !== e);
+          const tech = RESEARCH_TECHS.find(t => t.id === e.techId);
+          if (tech && !state.techs[tech.id]) unlockTech(tech);
+        }
+      }
     }
 
     // ---------- PLAYER ACTIONS ----------
@@ -1411,20 +1675,31 @@
       renderAll();
     }
 
-    function buyResearch(id) {
+    // Research = pay RP & cash to design the experiment, then it needs GPU time to prove out.
+    function startExperiment(id, modeKey = 'fast') {
       const tech = RESEARCH_TECHS.find(t => t.id === id);
-      if (!tech || state.techs[id]) return;
+      const mode = EXPERIMENT_MODES[modeKey];
+      if (!tech || !mode || state.techs[id] || isExperimentRunning(id)) return;
       if (tech.req && !state.techs[tech.req]) return;
       if (tech.requiresEvent && !state.firedEvents[tech.requiresEvent]) return;
-
-      let disc = 1.0;
-      if (state.staff.darius && (id === 'bio_cure' || id === 'fusion_smr')) disc *= 0.6;
-      if (state.staff.jim && id === 'custom_asic') disc *= 0.7;
-      const cashCost = Math.round(tech.cashCost * disc);
+      const cashCost = getResearchCashCost(tech);
       if (state.rp < tech.rpCost || state.cash < cashCost) return;
-
+      if (!poolFits(mode.share)) {
+        Sound.alert();
+        addLog(`Not enough free GPUs to run the ${tech.name} experiment (needs ${pctTxt(mode.share)}).`, 'warn');
+        return;
+      }
       state.rp -= tech.rpCost;
       state.cash -= cashCost;
+      const effTF = Math.max(1, getComputeStats().effectiveTF);
+      state.experiments.push({ techId: id, share: mode.share, work: getExperimentBaseDur(tech) * 0.25 * effTF, progress: 0 });
+      Sound.click();
+      addLog(`Started experiments for ${tech.name} on ${pctTxt(mode.share)} of GPUs (~${fmtDur(getExperimentEta(tech, mode.share))}).`, 'info');
+      renderAll();
+    }
+
+    function unlockTech(tech) {
+      const id = tech.id;
       state.techs[id] = true;
       if (tech.tokensB) state.trainingTokensB += tech.tokensB;
       Sound.breakthrough();
@@ -1476,20 +1751,18 @@
       renderAll();
     }
 
-    function startContract(cid) {
-      const c = state.contracts.find(x => x.id === cid);
-      if (!c || c.active || state.bestIQ < c.reqIQ) return;
-      c.active = true;
-      c.progress = 0;
-      Sound.click();
-      addLog(`Accepted contract: ${c.name}.`, 'info');
-      renderTab();
+    // Run length: the first runs are short so you learn the loop, then runs become real projects.
+    function getTrainingBaseDuration() {
+      if (state.stage === 1) return Math.min(240, 60 + state.modelsShipped * 60);
+      return state.stage === 2 ? 540 : 660;
     }
-
-    function toggleAutoRepeatContracts() {
-      state.autoRepeatContracts = !state.autoRepeatContracts;
-      Sound.click();
-      renderTab();
+    function getTrainingSpeedMult() {
+      let speedMult = 1 + (state.teamRoles.har_eng || 0) * 0.05;
+      const ch = getCharter();
+      if (ch) speedMult *= ch.trainSpeed;
+      if (state.staff.tomas) speedMult *= (getUsedDesks() > 28 ? 0.85 : 1.25);
+      if (state.staff.chris) speedMult *= 0.90;
+      return speedMult;
     }
 
     function startTrainingRun() {
@@ -1498,6 +1771,12 @@
       if (state.cash < cost) {
         Sound.alert();
         addLog(`Need ${fmtCash(cost)} upfront cash to start this training run!`, 'warn');
+        return;
+      }
+      const share = getTrainShare();
+      if (!poolFits(share)) {
+        Sound.alert();
+        addLog(`This run needs ${pctTxt(share)} of your GPUs but only ${pctTxt(getServingShare())} are free. Shrink the run, or wait for contracts and experiments to finish.`, 'warn');
         return;
       }
       state.cash -= cost;
@@ -1511,25 +1790,28 @@
         modelLabel = state.stage === 2 ? `Frontier-${state.modelsShipped + 1}` : `Omega-${state.modelsShipped + 1}`;
       }
 
-      let speedMult = 1 + (state.teamRoles.har_eng || 0) * 0.05;
-      const ch = getCharter();
-      if (ch) speedMult *= ch.trainSpeed;
-      if (state.staff.tomas) speedMult *= (getUsedDesks() > 28 ? 0.85 : 1.25);
-      if (state.staff.chris) speedMult *= 0.90;
-      const baseDur = state.stage === 1 ? 75 : (state.stage === 2 ? 140 : 185);
+      const speedMult = getTrainingSpeedMult();
+      const baseDur = getTrainingBaseDuration();
       const stability = getRunStabilityChance();
 
       state.training = {
         name: modelLabel,
         upfrontCost: cost,
+        share,
         progress: 0,
         duration: Math.max(30, baseDur / speedMult),
+        baseDuration: Math.max(30, baseDur / speedMult),
         targetIQ: estimateNextModelIQ(),
         lossHistory: [3.2],
+        // Scaling-law forecast vs reality: luck > 0 means the loss lands below forecast (smarter model)
+        luck: (Math.random() - 0.5) * 0.24,
+        checkpoints: state.modelsShipped === 0 ? [0.5] : [0.3, 0.7],
+        checkpointIdx: 0,
+        extended: false,
         stability,
         stabilityChecked: false,
-        // One possible mid-run incident (node failure, data leak, emergent capability) somewhere in 25–75%
-        incidentAt: Math.random() < 0.40 ? 0.25 + Math.random() * 0.50 : null,
+        // One possible mid-run incident (node failure, data leak, emergent capability) between the checkpoints
+        incidentAt: Math.random() < 0.40 ? 0.40 + Math.random() * 0.22 : null,
         incidentDone: false,
         iqMult: 1,
         contaminated: false,
@@ -1544,7 +1826,7 @@
       if (state.dsKey === dsProf.key) state.dsStreak += 1; else { state.dsKey = dsProf.key; state.dsStreak = 1; }
       if (dsProf.trust) state.publicTrust = clamp(state.publicTrust + dsProf.trust, 0, 100);
       Sound.click();
-      addLog(`Launched training run: ${modelLabel} (${dsProf.name} · ${fmtCash(cost)} upfront · ${Math.round(stability * 100)}% Stability · Est IQ ~${fmtNum(state.training.targetIQ)}).`, 'info');
+      addLog(`Launched training run: ${modelLabel} on ${pctTxt(share)} of GPUs (${dsProf.name} · ${fmtCash(cost)} upfront · ~${fmtDur(state.training.duration)} · Forecast IQ ~${fmtNum(state.training.targetIQ)}).`, 'info');
       renderAll();
     }
 
@@ -1585,7 +1867,7 @@
       if (tr.dsRp) { state.rp += tr.dsRp; addLog(`Your team read the ${tr.dsName} papers: +${tr.dsRp} RP.`, 'good'); }
 
       const prevBestIQ = state.bestIQ;
-      const finalIQ = Math.round(tr.targetIQ * (tr.iqMult || 1));
+      const finalIQ = Math.round(tr.targetIQ * (tr.iqMult || 1) * (1 + (tr.luck || 0)));
       const gainPct = ((finalIQ - prevBestIQ) / Math.max(1, prevBestIQ)) * 100;
       const isWrapperFlop = state.modelsShipped > 0 && gainPct < 12;
       const isBreakthrough = gainPct >= 35;
@@ -1647,6 +1929,64 @@
 
       pendingLaunchCtx = { tr, prevBestIQ, finalIQ, gainPct, isWrapperFlop, isBreakthrough, suiteName, scores, avgDisplay, avgNorm, suggestedName };
       openLaunchDayModal(pendingLaunchCtx);
+    }
+
+    // ---------- SCALING-LAW FORECAST & CHECKPOINT REVIEWS ----------
+    function forecastLoss(p) { return 3.2 * Math.exp(-2.3 * p) + 0.18; }
+    function actualLoss(tr, p) { return forecastLoss(p) * (1 - (tr.luck || 0) * p * 1.2); }
+    function getExtendCost(tr) { return Math.max(50, Math.round(tr.upfrontCost * 0.20)); }
+
+    function openCheckpointReview() {
+      const tr = state.training;
+      if (!tr) return;
+      const pct = clamp(tr.progress / tr.duration, 0, 1);
+      const isLast = tr.checkpointIdx >= tr.checkpoints.length;
+      // Your read on the run sharpens as it goes: early checkpoints are noisier
+      const noise = (Math.random() - 0.5) * (isLast ? 0.04 : 0.10);
+      const luckSeen = clamp((tr.luck || 0) + noise, -0.2, 0.2);
+      const devPct = -(tr.luck || 0) * pct * 1.2 * 100;
+      const projIQ = Math.round(tr.targetIQ * (tr.iqMult || 1) * (1 + luckSeen));
+      const ahead = luckSeen >= 0.03, behind = luckSeen <= -0.03;
+      const sota = state.industrySotaIQ;
+      const extendCost = getExtendCost(tr);
+      const extendTime = tr.baseDuration * 0.35;
+      const scrapRefund = Math.round(tr.upfrontCost * (state.techs.checkpointing ? 0.65 : 0.40));
+      const done = (msg, tone = 'info') => { if (msg) addLog(msg, tone); closeModal(); };
+
+      const actions = [{ label: `Continue as planned (projected IQ ~${fmtNum(projIQ)})`, style: ahead ? 'btn-success' : 'btn-primary', fn: () => done(`${tr.name} continues on schedule.`) }];
+      if (!tr.extended && state.cash >= extendCost) actions.push({
+        label: `Extend the run: train on more tokens (+12% IQ · +${fmtDur(extendTime)} on ${pctTxt(tr.share || getTrainShare())} of GPUs · ${fmtCash(extendCost)})`,
+        style: behind ? 'btn-warning' : '',
+        fn: () => {
+          state.cash -= extendCost;
+          tr.extended = true;
+          tr.iqMult = (tr.iqMult || 1) * 1.12;
+          tr.duration += extendTime;
+          done(`Extended ${tr.name}: more tokens, +12% IQ, ${fmtDur(extendTime)} longer.`, 'good');
+        }
+      });
+      if (pct >= 0.4) actions.push({ label: `Ship it now (IQ ×${earlyShipMult(tr).toFixed(2)} · frees the GPUs)`, style: '', fn: shipRunEarly });
+      actions.push({
+        label: `Scrap the run (refund ${fmtCash(scrapRefund)} · frees the GPUs now)`,
+        style: behind ? 'btn-danger' : '',
+        fn: () => {
+          state.training = null;
+          state.cash += scrapRefund;
+          closeModal();
+          addLog(`Scrapped ${tr.name} at ${Math.round(pct * 100)}%. Refunded ${fmtCash(scrapRefund)}, GPUs are free again.`, 'warn');
+          renderAll();
+        }
+      });
+
+      Sound.orb();
+      showModal({
+        kicker: `CHECKPOINT REVIEW · ${Math.round(pct * 100)}% TRAINED`,
+        title: ahead ? `${tr.name} is beating the scaling law` : (behind ? `${tr.name} is underperforming` : `${tr.name} is on forecast`),
+        body: `Loss is ${Math.abs(devPct).toFixed(1)}% ${devPct <= 0 ? 'below' : 'above'} the scaling-law forecast. `
+          + `Your researchers project a final IQ of ~${fmtNum(projIQ)} (forecast was ${fmtNum(Math.round(tr.targetIQ * (tr.iqMult || 1)))}; industry SOTA is ${fmtNum(sota)}).`
+          + (isLast ? ' This is the last review before launch.' : ' The read gets sharper at the next checkpoint.'),
+        actions
+      });
     }
 
     // ---------- TRAINING-RUN INCIDENTS (DECISIONS MID-RUN) ----------
@@ -2768,8 +3108,8 @@
     // ---------- PERSISTENT AUTOSAVE, OFFLINE PROGRESS & EXPORT/IMPORT ----------
     // Storage key keeps its old name so existing saves still load; SAVE_VERSION tracks the format.
     const SAVE_KEY = 'scaling_law_v4_save';
-    const SAVE_VERSION = 5;
-    const ACCEPTED_SAVE_VERSIONS = [4, 5];
+    const SAVE_VERSION = 6;
+    const ACCEPTED_SAVE_VERSIONS = [4, 5, 6];
 
     // Saves can come from a pasted string, so never trust their text: strip HTML/JS-breaking
     // characters from every string, keep ids to [A-Za-z0-9_-], and drop odd object keys.
@@ -2852,8 +3192,8 @@
         document.getElementById('btn-view-hq').classList.remove('hidden');
         document.getElementById('btn-view-globe').classList.remove('hidden');
       }
-      document.getElementById('rng-compute-split').value = state.computeSplit;
-      document.getElementById('lbl-compute-split').textContent = `${state.computeSplit}% Rev / ${100 - state.computeSplit}% Train`;
+      document.getElementById('rng-compute-split').value = 100 - state.computeSplit;
+      document.getElementById('lbl-compute-split').textContent = `${100 - state.computeSplit}% of GPUs`;
       document.getElementById('rng-s-pre').value = state.sliderPre;
       document.getElementById('rng-s-har').value = state.sliderHar;
       document.getElementById('rng-s-saf').value = state.sliderSaf;
@@ -3193,24 +3533,9 @@
         }
       }
 
-      // Stage 1 Contracts
-      for (const c of state.contracts) {
-        if (c.active) {
-          c.progress += dt * (1 + Math.log10(Math.max(10, cs.effectiveTF)) * 0.22);
-          if (c.progress >= c.duration) {
-            c.progress = 0;
-            c.active = state.autoRepeatContracts;
-            state.cash += c.reward;
-            state.totalEarned += c.reward;
-            state.rp += c.rp;
-            state.contractsCompleted += 1;
-            Sound.buy();
-            spawnOrb(`+${fmtCash(c.reward)}`, '#22c55e');
-            addLog(`Completed "${c.name}" (+${fmtCash(c.reward)}, +${c.rp} RP).`, 'good');
-            if (state.activeTab === 'contracts') renderTab();
-          }
-        }
-      }
+      // Client contracts & research experiments run on their reserved share of the GPU pool
+      tickContracts(dt);
+      tickExperiments(dt);
 
       // Active Training Run — Pure Engineering Stability (NO reflex Loss Spike whack-a-mole!)
       if (state.training) {
@@ -3218,10 +3543,16 @@
         tr.progress += dt;
 
         const pct = clamp(tr.progress / tr.duration, 0, 1);
-        const baseLoss = 3.2 * Math.exp(-2.3 * pct) + 0.18 + (Math.random() - 0.5) * 0.06;
+        const baseLoss = actualLoss(tr, pct) + (Math.random() - 0.5) * 0.05;
         if (tr.lossHistory.length < 48 || Math.random() < 0.25) {
           tr.lossHistory.push(clamp(baseLoss, 0.12, 3.6));
           if (tr.lossHistory.length > 48) tr.lossHistory.shift();
+        }
+
+        // Checkpoint reviews: compare the loss curve to the forecast, then continue, extend, ship or scrap
+        if (tr.checkpoints && tr.checkpointIdx < tr.checkpoints.length && pct >= tr.checkpoints[tr.checkpointIdx] && !isModalOpen()) {
+          tr.checkpointIdx += 1;
+          openCheckpointReview();
         }
 
         // Engineering stability check at 55%: a failure is now a Loss Spike you respond to
@@ -3629,12 +3960,43 @@
       document.getElementById('loss-val').textContent = `loss ${(hist[hist.length - 1] || 2.5).toFixed(2)}`;
       document.getElementById('loss-progress').style.width = `${clamp((tr.progress / tr.duration) * 100, 0, 100)}%`;
 
+      const pct = clamp(tr.progress / tr.duration, 0, 1);
+      const fcEl = document.getElementById('loss-fc');
+      const nextCp = tr.checkpoints && tr.checkpointIdx < tr.checkpoints.length ? tr.checkpoints[tr.checkpointIdx] : null;
+      const etaTxt = `${fmtDur(Math.max(0, tr.duration - tr.progress) / Math.max(0.1, state.speed))} left`;
+      if (fcEl) {
+        if (pct < 0.12) { fcEl.textContent = `Reading the curve… · ${etaTxt}`; fcEl.style.color = 'var(--muted-foreground)'; }
+        else {
+          const dev = -(tr.luck || 0) * pct * 1.2 * 100;
+          fcEl.textContent = `${dev <= 0 ? '' : '+'}${dev.toFixed(1)}% vs forecast · ${etaTxt}`;
+          fcEl.style.color = dev <= -1 ? 'var(--success)' : (dev >= 1 ? 'var(--warning)' : 'var(--muted-foreground)');
+        }
+      }
+
       const lc = document.getElementById('loss-canvas'), ctx = lc.getContext('2d'), p = getPalette();
+      const yOf = v => lc.height - ((v / 3.6) * (lc.height - 6) + 3);
       ctx.clearRect(0, 0, lc.width, lc.height);
+      // Scaling-law forecast across the whole run (dashed)
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      for (let i = 0; i <= 40; i++) {
+        const x = (i / 40) * lc.width, y = yOf(forecastLoss(i / 40));
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = p.muted || '#8b949e'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.restore();
+      // Checkpoint markers
+      (tr.checkpoints || []).forEach((cp, i) => {
+        const x = cp * lc.width;
+        ctx.fillStyle = i < (tr.checkpointIdx || 0) ? (p.muted || '#8b949e') : (p.warning || '#f59e0b');
+        ctx.fillRect(x - 1, 0, 2, lc.height);
+      });
+      // Actual loss so far
       ctx.beginPath();
       hist.forEach((v, i) => {
-        const x = (i / Math.max(1, hist.length - 1)) * lc.width;
-        const y = lc.height - ((v / 3.6) * (lc.height - 6) + 3);
+        const x = (i / Math.max(1, hist.length - 1)) * pct * lc.width;
+        const y = yOf(v);
         if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       });
       ctx.strokeStyle = tr.spikeActive ? p.error : p.accent; ctx.lineWidth = 2; ctx.stroke();
@@ -3817,16 +4179,35 @@
         verdictEl.textContent = `Breakthrough Leap! (1.75× Bonus · ${stabPct}% Run Stability)`;
         verdictEl.style.color = 'var(--success)';
       } else {
-        verdictEl.textContent = `Solid Upgrade · ${stabPct}% Stability · Inference lockout while active`;
+        verdictEl.textContent = `Solid Upgrade · ${stabPct}% Stability · holds ${pctTxt(getTrainShare())} of GPUs for ~${fmtDur(getTrainingBaseDuration() / getTrainingSpeedMult())}`;
         verdictEl.style.color = 'var(--muted-foreground)';
       }
       const trainBtn = document.getElementById('btn-start-train');
-      trainBtn.disabled = !!state.training || state.cash < trainCost;
-      trainBtn.textContent = state.training ? 'Training...' : `Train (${fmtCash(trainCost)})`;
+      const runFits = poolFits(getTrainShare());
+      trainBtn.disabled = !!state.training || state.cash < trainCost || !runFits;
+      trainBtn.textContent = state.training ? 'Training...' : (runFits ? `Train (${fmtCash(trainCost)})` : `Need ${pctTxt(getTrainShare())} free GPUs`);
+      document.getElementById('rng-compute-split').disabled = !!state.training;
+      renderPoolBar();
 
       renderEraProgress();
       const tok = getTokenomics();
       document.getElementById('stats-mini').textContent = `${fmtTokRate(tok.tokPerSec)} · $${tok.pricePer1M.toFixed(2)}/1M · Corpus: ${fmtTokensB(state.trainingTokensB)} · SOTA: ${fmtNum(state.industrySotaIQ)}`;
+    }
+
+    function renderPoolBar() {
+      const u = getPoolUsage();
+      const set = (id, v) => { const el = document.getElementById(id); if (el) el.style.width = `${clamp(v * 100, 0, 100)}%`; };
+      const txt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = pctTxt(v); };
+      set('pool-seg-train', u.train); set('pool-seg-jobs', u.jobs); set('pool-seg-exps', u.exps); set('pool-seg-free', u.free);
+      txt('pool-lbl-train', u.train); txt('pool-lbl-jobs', u.jobs); txt('pool-lbl-exps', u.exps); txt('pool-lbl-free', u.free);
+      const word = document.getElementById('pool-serving-word');
+      if (word) word.textContent = state.stage === 1 ? 'GPU rental' : 'API traffic';
+      const sum = document.getElementById('pool-summary');
+      if (sum) {
+        const n = state.jobs.length, e = state.experiments.length;
+        const ret = getRetainerRate();
+        sum.textContent = `${fmtFlops(getComputeStats().effectiveTF)} · ${n} contract${n === 1 ? '' : 's'} · ${e} experiment${e === 1 ? '' : 's'}${ret > 0 ? ` · retainers +${fmtCash(ret)}/s` : ''}`;
+      }
     }
 
     function renderEraProgress() {
@@ -3961,6 +4342,90 @@
       return parts.length ? `<div class="text-xs flex flex-wrap gap-2 mt-0.5">${parts.join('')}</div>` : '';
     }
 
+    function renderContractBoardHTML() {
+      const free = getServingShare();
+      const effTF = Math.max(1, getComputeStats().effectiveTF);
+      const kindColor = { easy: 'var(--muted-foreground)', fit: 'var(--primary)', stretch: 'var(--chart-2)', rush: 'var(--error)' };
+      const jobsHTML = state.jobs.map(j => {
+        const g = { exceed: ['Exceeding', 'var(--success)'], deliver: ['On spec', 'var(--primary)'], shaky: ['Shaky', 'var(--warning)'] }[j.grade] || ['On spec', 'var(--primary)'];
+        return `
+          <div class="subpanel p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-sm font-semibold truncate">${j.client} · ${j.job}</div>
+                <div class="text-xs text-[var(--muted-foreground)]">
+                  <span class="font-mono">${pctTxt(j.share)} GPUs</span> · <span style="color:${g[1]};">${g[0]}</span> ·
+                  <strong style="color:var(--success);">${fmtCash(j.pay)}</strong> on delivery · <span id="job-eta-${j.id}" class="font-mono">${fmtDur(jobEta(j))}</span>
+                </div>
+              </div>
+              <button class="btn shrink-0" title="Walk away: frees the GPUs, costs 2 Trust" onclick="cancelContract('${j.id}')">Drop</button>
+            </div>
+            <div class="progress-track"><div id="job-bar-${j.id}" class="progress-fill" style="width:${clamp(j.progress / j.work * 100, 0, 100)}%; background: var(--warning);"></div></div>
+          </div>`;
+      }).join('');
+      const offersHTML = state.contractOffers.map(o => {
+        const g = getContractGrade(o.reqIQ);
+        const k = CONTRACT_KINDS[o.kind] || CONTRACT_KINDS.fit;
+        const eta = o.work / (o.share * effTF * (g.speed || 1));
+        const fits = o.share <= free + 0.0001;
+        return `
+          <div class="subpanel p-2.5 space-y-1">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded" style="background:var(--secondary); color:${kindColor[o.kind] || 'var(--foreground)'};">${k.label}</span>
+                  <span class="text-sm font-semibold truncate">${o.client}</span>
+                </div>
+                <div class="text-xs mt-0.5">${o.job}</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">
+                  Req IQ <span class="font-mono">${fmtNum(o.reqIQ)}</span> · <span style="color:${g.color};">${g.label}</span>
+                </div>
+                <div class="text-xs text-[var(--muted-foreground)]">
+                  Holds <span class="font-mono" style="color:${fits ? 'var(--foreground)' : 'var(--error)'};">${pctTxt(o.share)} GPUs</span> for ~<span class="font-mono">${fmtDur(eta)}</span> ·
+                  Pays <strong style="color:var(--success);">${fmtCash(o.pay)}</strong> (25% up front) &amp; +${fmtNum(o.rp)} RP
+                </div>
+              </div>
+              <div class="flex flex-col items-end gap-1 shrink-0">
+                <button data-offer-btn="${o.id}" class="btn btn-primary" ${g.key === 'unable' || !fits ? 'disabled' : ''} onclick="acceptContract('${o.id}')">${g.key === 'unable' ? 'Too hard' : (fits ? 'Accept' : 'No GPUs')}</button>
+                <span id="offer-exp-${o.id}" class="text-[11px] font-mono text-[var(--muted-foreground)]">${fmtDur(o.expires - o.life)} left</span>
+              </div>
+            </div>
+          </div>`;
+      }).join('');
+      const ret = state.retainers || [];
+      return `
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Contract Board</span>
+            <span class="text-xs font-mono text-[var(--muted-foreground)]">Your model IQ ${fmtNum(state.bestIQ)} · <span id="board-free">${pctTxt(free)}</span> GPUs free</span>
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)] leading-snug">Clients pay well, but every job holds GPUs that could be training your next model or serving traffic. Over-deliver (your IQ ≥ 1.5× the requirement) twice for a client and they sign a retainer.</div>
+          ${jobsHTML ? `<div class="space-y-1.5">${jobsHTML}</div>` : ''}
+          ${offersHTML || '<div class="subpanel p-2.5 text-xs text-[var(--muted-foreground)]">No open offers. New clients call every ~30s.</div>'}
+          ${ret.length ? `<div class="text-xs text-[var(--muted-foreground)]">Retainers: ${ret.map(r => `${r.client} <span class="font-mono" style="color:var(--success);">+${fmtCash(r.rate)}/s</span>`).join(' · ')}</div>` : ''}
+        </div>`;
+    }
+
+    function updateContractBoardLive(container) {
+      const free = getServingShare();
+      const fEl = document.getElementById('board-free'); if (fEl) fEl.textContent = pctTxt(free);
+      for (const j of state.jobs) {
+        const bar = document.getElementById(`job-bar-${j.id}`); if (bar) bar.style.width = `${clamp(j.progress / j.work * 100, 0, 100)}%`;
+        const eta = document.getElementById(`job-eta-${j.id}`); if (eta) eta.textContent = fmtDur(jobEta(j));
+      }
+      for (const o of state.contractOffers) {
+        const ex = document.getElementById(`offer-exp-${o.id}`);
+        if (ex) { const left = o.expires - o.life; ex.textContent = `${fmtDur(left)} left`; ex.style.color = left < 15 ? 'var(--error)' : ''; }
+        const btn = container.querySelector(`button[data-offer-btn="${o.id}"]`);
+        if (btn) {
+          const g = getContractGrade(o.reqIQ);
+          const fits = o.share <= free + 0.0001;
+          btn.disabled = g.key === 'unable' || !fits;
+          btn.textContent = g.key === 'unable' ? 'Too hard' : (fits ? 'Accept' : 'No GPUs');
+        }
+      }
+    }
+
     function renderTab() {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === state.activeTab));
       const container = document.getElementById('tab-content');
@@ -4058,6 +4523,8 @@
             ${state.keynoteSurge > 0 ? `<div class="text-xs font-mono font-bold px-2 py-1 rounded" style="background:rgba(34,197,94,0.16); color:var(--success);">VIRAL KEYNOTE SURGE: +35% API Demand (${Math.ceil(state.keynoteSurge)}s)</div>` : ''}
           </div>
 
+          ${renderContractBoardHTML()}
+
           ${(() => {
             const arena = getFrontierArenaLeaderboard();
             const me = arena.find(x => x.isPlayer);
@@ -4107,34 +4574,7 @@
             }).join('')}
           </div>
 
-          ${state.stage === 1 ? `
-            <div class="space-y-1.5">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Freelance ML Contracts</span>
-                <button class="btn" onclick="toggleAutoRepeatContracts()">Auto-Repeat: ${state.autoRepeatContracts ? 'ON' : 'OFF'}</button>
-              </div>
-              ${state.contracts.map(c => {
-                const locked = state.bestIQ < c.reqIQ;
-                const pct = clamp((c.progress / c.duration) * 100, 0, 100);
-                return `
-                  <div class="subpanel p-2.5 space-y-1.5">
-                    <div class="flex items-center justify-between gap-2">
-                      <div class="min-w-0">
-                        <div class="text-sm font-semibold truncate">${c.name}</div>
-                        <div class="text-xs text-[var(--muted-foreground)]">Req IQ ${c.reqIQ} · Pays <strong style="color:var(--success);">${fmtCash(c.reward)}</strong> &amp; +${c.rp} RP</div>
-                      </div>
-                      <button data-contract-btn="${c.id}" class="btn ${c.active ? '' : 'btn-primary'} shrink-0" ${locked || c.active ? 'disabled' : ''} onclick="startContract('${c.id}')">
-                        ${c.active ? 'Running...' : (locked ? `IQ ${c.reqIQ}` : 'Accept')}
-                      </button>
-                    </div>
-                    <div class="progress-track ${c.active ? '' : 'hidden'}" id="c-track-${c.id}">
-                      <div class="progress-fill" id="c-bar-${c.id}" style="width:${pct}%; background: var(--primary);"></div>
-                    </div>
-                  </div>
-                `;
-              }).join('')}
-            </div>
-          ` : `
+          ${state.stage === 1 ? '' : `
             <div class="subpanel p-3 space-y-2 text-xs">
               <div class="font-bold text-sm">Governance, SOTA &amp; Solvency</div>
               <div class="flex justify-between"><span>Board Confidence (0% = Board Coup!)</span><strong id="live-gov-board" class="font-mono">${Math.round(state.boardConfidence)}%</strong></div>
@@ -4165,30 +4605,40 @@
               </button>
             ` : ''}
           </div>
+          <div class="text-xs text-[var(--muted-foreground)] leading-snug px-0.5">Each breakthrough costs RP &amp; cash to design, then needs GPU time to prove out. <strong>Fast</strong> holds 40% of GPUs, <strong>Lean</strong> holds 15% but takes ~2.7× longer.</div>
           <div class="space-y-2">
             ${list.map(t => {
               const done = !!state.techs[t.id];
+              const exp = state.experiments.find(e => e.techId === t.id);
               const missingEvent = t.requiresEvent && !state.firedEvents[t.requiresEvent];
               const missingReq = t.req && !state.techs[t.req];
-              let disc = 1.0;
-              if (state.staff.darius && (t.id === 'bio_cure' || t.id === 'fusion_smr')) disc *= 0.6;
-              if (state.staff.jim && t.id === 'custom_asic') disc *= 0.7;
-              const cCost = Math.round(t.cashCost * disc);
-              const canAfford = state.rp >= t.rpCost && state.cash >= cCost;
+              const cCost = getResearchCashCost(t);
+              const locked = done || exp || missingEvent || missingReq;
+              const btn = (mode) => {
+                const m = EXPERIMENT_MODES[mode];
+                return `<button class="btn ${mode === 'fast' ? 'btn-primary' : ''} shrink-0 font-mono" data-exp-btn="${t.id}" data-exp-mode="${mode}" onclick="startExperiment('${t.id}', '${mode}')">${m.label} · ${fmtDur(getExperimentEta(t, m.share))}</button>`;
+              };
               return `
-                <div class="subpanel p-2.5 flex items-center justify-between gap-2.5 ${done ? 'opacity-65' : ''}">
-                  <div class="min-w-0">
-                    <div class="text-sm font-semibold">${t.name}</div>
-                    <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${t.desc}</div>
-                    <div class="text-xs font-mono mt-0.5 text-[var(--muted-foreground)]">
-                      ${t.rpCost} RP ${cCost > 0 ? `· ${fmtCash(cCost)}` : ''}
-                      ${missingEvent ? ' · <span style="color:var(--warning);">Awaiting ArXiv Paper Drop</span>' : ''}
-                      ${missingReq ? ` · <span style="color:var(--warning);">Needs ${techNameById(t.req)}</span>` : ''}
+                <div class="subpanel p-2.5 space-y-1.5 ${done ? 'opacity-65' : ''}">
+                  <div class="flex items-start justify-between gap-2.5">
+                    <div class="min-w-0">
+                      <div class="text-sm font-semibold">${t.name}</div>
+                      <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${t.desc}</div>
+                      <div class="text-xs font-mono mt-0.5 text-[var(--muted-foreground)]">
+                        ${fmtNum(t.rpCost)} RP ${cCost > 0 ? `· ${fmtCash(cCost)}` : ''}
+                        ${missingEvent ? ' · <span style="color:var(--warning);">Awaiting ArXiv Paper Drop</span>' : ''}
+                        ${missingReq ? ` · <span style="color:var(--warning);">Needs ${techNameById(t.req)}</span>` : ''}
+                      </div>
                     </div>
+                    ${done ? '<span class="text-xs font-semibold shrink-0" style="color:var(--success);">Done</span>' : ''}
+                    ${exp ? `<span class="text-xs font-mono shrink-0" style="color:var(--chart-2);">${pctTxt(exp.share)} GPUs</span>` : ''}
                   </div>
-                  <button class="btn ${done ? '' : 'btn-primary'} shrink-0" ${done || missingEvent || missingReq || !canAfford ? 'disabled' : ''} onclick="buyResearch('${t.id}')">
-                    ${done ? 'Done' : (missingEvent || missingReq ? 'Locked' : 'Unlock')}
-                  </button>
+                  ${exp ? `
+                    <div class="flex items-center gap-2 text-xs">
+                      <div class="progress-track flex-1"><div id="exp-bar-${t.id}" class="progress-fill" style="width:${clamp(exp.progress / exp.work * 100, 0, 100)}%; background: var(--chart-2);"></div></div>
+                      <span id="exp-eta-${t.id}" class="font-mono shrink-0">${fmtDur((exp.work - exp.progress) / (exp.share * Math.max(1, cs.effectiveTF)))}</span>
+                    </div>` : ''}
+                  ${!locked ? `<div class="flex justify-end gap-1.5">${btn('lean')}${btn('fast')}</div>` : ''}
                 </div>
               `;
             }).join('')}
@@ -4366,14 +4816,8 @@
           btn.disabled = !eligible;
           btn.textContent = claimed ? 'Claimed' : (eligible ? 'Claim' : g.reqText);
         });
-        if (state.stage === 1) {
-          for (const c of state.contracts) {
-            const bar = document.getElementById(`c-bar-${c.id}`);
-            if (bar && c.active) bar.style.width = `${clamp((c.progress / c.duration) * 100, 0, 100)}%`;
-            const btn = container.querySelector(`button[data-contract-btn="${c.id}"]`);
-            if (btn && !c.active) { const locked = state.bestIQ < c.reqIQ; btn.disabled = locked; btn.textContent = locked ? `IQ ${c.reqIQ}` : 'Accept'; }
-          }
-        } else {
+        updateContractBoardLive(container);
+        if (state.stage >= 2) {
           const setBar = (idT, idB, val, lowCol, hiCol, thresh) => {
             const t = document.getElementById(idT), b = document.getElementById(idB);
             if (t) t.textContent = `${Math.round(val)}%`;
@@ -4388,18 +4832,23 @@
         const rrEl = document.getElementById('live-res-rate'); if (rrEl) rrEl.textContent = getRPRate().toFixed(1);
         const rcEl = document.getElementById('live-res-corpus'); if (rcEl) rcEl.textContent = fmtTokensB(state.trainingTokensB);
         const grantBtn = document.getElementById('btn-grant'); if (grantBtn) grantBtn.disabled = state.cash < getResearchGrantOffer().cost;
-        container.querySelectorAll('button[onclick^="buyResearch"]').forEach(btn => {
-          const m = btn.getAttribute('onclick').match(/'([^']+)'/);
-          if (!m) return;
-          const t = RESEARCH_TECHS.find(x => x.id === m[1]);
-          if (!t) return;
-          const done = !!state.techs[t.id];
-          const missingReq = (t.req && !state.techs[t.req]) || (t.requiresEvent && !state.firedEvents[t.requiresEvent]);
-          let disc = 1.0;
-          if (state.staff.darius && (t.id === 'bio_cure' || t.id === 'fusion_smr')) disc *= 0.6;
-          if (state.staff.jim && t.id === 'custom_asic') disc *= 0.7;
-          btn.disabled = done || missingReq || state.rp < t.rpCost || state.cash < Math.round(t.cashCost * disc);
+        container.querySelectorAll('button[data-exp-btn]').forEach(btn => {
+          const t = RESEARCH_TECHS.find(x => x.id === btn.dataset.expBtn);
+          const m = EXPERIMENT_MODES[btn.dataset.expMode];
+          if (!t || !m) return;
+          btn.disabled = state.rp < t.rpCost || state.cash < getResearchCashCost(t) || !poolFits(m.share);
+          btn.textContent = `${m.label} · ${fmtDur(getExperimentEta(t, m.share))}`;
         });
+        let expDone = false;
+        for (const e of state.experiments) {
+          const bar = document.getElementById(`exp-bar-${e.techId}`);
+          if (!bar) { expDone = true; continue; }
+          bar.style.width = `${clamp(e.progress / e.work * 100, 0, 100)}%`;
+          const eta = document.getElementById(`exp-eta-${e.techId}`);
+          if (eta) eta.textContent = fmtDur((e.work - e.progress) / (e.share * Math.max(1, cs.effectiveTF)));
+        }
+        // An experiment finished (its row still shows a bar) → redraw the list
+        if (container.querySelectorAll('[id^="exp-bar-"]').length !== state.experiments.length || expDone) renderTab();
       } else if (state.activeTab === 'staff') {
         const usedDesks = getUsedDesks(), leadCount = getLegendCount();
         const fb = document.getElementById('btn-floor'); if (fb) fb.disabled = state.cash < getOfficeFloorCost();
@@ -4480,8 +4929,8 @@
 
     document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => { state.activeTab = btn.dataset.tab; Sound.click(); renderTab(); }));
     document.getElementById('rng-compute-split').addEventListener('input', (e) => {
-      state.computeSplit = Number(e.target.value);
-      document.getElementById('lbl-compute-split').textContent = `${state.computeSplit}% Rev / ${100 - state.computeSplit}% Train`;
+      state.computeSplit = 100 - Number(e.target.value);
+      document.getElementById('lbl-compute-split').textContent = `${Number(e.target.value)}% of GPUs`;
       renderHUD();
     });
     function syncAllocSliders() {
