@@ -189,6 +189,13 @@
       </div>
     </header>
 
+    <!-- THREAT WARNING: ANYTHING THAT CAN END THE RUN SOON, WITH ITS CAUSE -->
+    <div id="threat-banner" class="hidden panel px-3 py-1.5 flex items-center gap-2 text-xs font-semibold"
+         style="border-color: var(--error); background: rgba(239,68,68,0.10);">
+      <span class="px-1.5 py-0.5 rounded font-mono shrink-0" style="background: var(--error); color: #fff;">WARNING</span>
+      <span id="threat-text" class="min-w-0"></span>
+    </div>
+
     <!-- ACTIVE MARKET SHOCK BANNER -->
     <div id="market-banner" class="hidden panel px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
       <div class="flex items-center gap-2">
@@ -649,7 +656,7 @@
 
     const RESEARCH_TECHS = [
       // Stage 1 (2-Hour Bedroom Arc — 6 milestones)
-      { id: 'batchnorm', stage: 1, name: 'BatchNorm & Residual Blocks (2016)', desc: 'Deeper nets without vanishing gradients (+25% IQ, +6% Run Stability).', rpCost: 280, cashCost: 2400, iqMult: 1.25, stabBonus: 0.06, tokensB: 2 },
+      { id: 'batchnorm', stage: 1, name: 'BatchNorm & Residual Blocks (2016)', desc: 'Deeper nets without vanishing gradients (+25% IQ, +6% Run Stability).', rpCost: 150, cashCost: 2400, iqMult: 1.25, stabBonus: 0.06, tokensB: 2 },
       { id: 'mixed_prec', stage: 1, name: 'FP16 Mixed Precision & AdamW', desc: 'Halves VRAM footprint (+35% effective compute & +8% Run Stability).', rpCost: 680, cashCost: 14000, req: 'batchnorm', effMult: 1.35, stabBonus: 0.08 },
       { id: 'transformers', stage: 1, name: "Sergei's Transformer Paper (2017)", desc: 'Self-attention replaces RNNs (×2.2 IQ scaling, unlocks LLMs).', rpCost: 1150, cashCost: 0, requiresEvent: 'sergei_paper', iqMult: 2.2, tokensB: 20 },
       { id: 'bpe_token', stage: 1, name: 'Subword BPE & Multi-Head Tuning', desc: 'Cleaner text tokenization (+28% IQ, +20% RP, +40B corpus).', rpCost: 2100, cashCost: 52000, req: 'transformers', iqMult: 1.28, rpMult: 1.20, tokensB: 40 },
@@ -728,6 +735,8 @@
 
     function getBrand(id) { return HARDWARE_BRANDS.find(b => b.id === id) || HARDWARE_BRANDS[2]; }
     function getActiveBrand() {
+      const locked = state.supplierLock && state.supplierLock.stage === state.stage ? state.supplierLock.brand : null;
+      if (locked) return getBrand(locked);
       const b = getBrand(state.selectedBrand);
       if (b.minStage > state.stage) { state.selectedBrand = 'nvidio'; return getBrand('nvidio'); }
       return b;
@@ -812,6 +821,12 @@
         offerTimer: 3,
         offerSeq: 0,
         offersStage: 0,    // which stage the board was last stocked for
+        starterGoal: 0,
+        boardMeetingTimer: 300,
+        lastMeeting: null,
+        legendDraft: [],
+        draftTimer: 240,
+        supplierLock: null, // { stage, brand }
         rentComputeActive: true,
 
         training: null,
@@ -1273,7 +1288,8 @@
 
       // NO free +2 floor! If you didn't upgrade hardware/tech/corpus, training yields ~0 gain -> Wrapper Penalty!
       const raw = Math.pow(getAlgoMultiplier(), 0.70) * Math.pow(trainTF, 0.27) * 3.40 * typeBonus * dsBonus * cs.iqEdge;
-      return Math.max(Math.round(state.bestIQ * 1.02), Math.round(raw));
+      // Your very first model is always a real step up from the toy baseline
+      return Math.max(Math.round(state.bestIQ * (state.modelsShipped === 0 ? 1.5 : 1.02)), Math.round(raw));
     }
 
     function addLog(msg, tone = 'info') {
@@ -1531,10 +1547,180 @@
       }
     }
 
+    // ---------- STARTER GOALS: A NEW UNLOCK EVERY MINUTE IN THE OPENING ----------
+    const STARTER_GOALS = [
+      { text: 'Accept your first client contract', done: () => state.jobs.length > 0 || state.contractsCompleted > 0, cash: 400, rp: 0 },
+      { text: 'Start your first training run', done: () => !!state.training || state.modelsShipped > 0, cash: 0, rp: 60 },
+      { text: 'Launch your first model', done: () => state.modelsShipped > 0, cash: 600, rp: 0 },
+      { text: 'Start a research experiment', done: () => state.experiments.length > 0 || Object.keys(state.techs).length > 0, cash: 500, rp: 0 },
+      { text: 'Deliver 3 contracts', done: () => state.contractsCompleted >= 3, cash: 0, rp: 120 },
+      { text: 'Buy another GPU or rig', done: () => Object.entries(state.ownedHw).some(([k, v]) => k !== 'gpu_1080' && v > 0) || (state.ownedHw.gpu_1080 || 0) > 1, cash: 900, rp: 0 },
+      { text: 'Reach IQ 40', done: () => state.bestIQ >= 40, cash: 2500, rp: 150 },
+      { text: "Research Sergei's Transformer paper", done: () => !!state.techs.transformers, cash: 5000, rp: 0 }
+    ];
+    function tickStarterGoals() {
+      if (state.stage !== 1 || state.starterGoal >= STARTER_GOALS.length) return;
+      const g = STARTER_GOALS[state.starterGoal];
+      if (!g.done()) return;
+      state.starterGoal += 1;
+      state.cash += g.cash; state.totalEarned += g.cash; state.rp += g.rp;
+      Sound.breakthrough();
+      const reward = [g.cash ? `+${fmtCash(g.cash)}` : '', g.rp ? `+${g.rp} RP` : ''].filter(Boolean).join(' · ');
+      spawnOrb(`GOAL: ${reward}`, '#22c55e', 0.5, 0.25);
+      addLog(`Goal complete: ${g.text} (${reward}).`, 'good');
+      renderEraProgress();
+    }
+
+    // ---------- GOVERNANCE: BOARD DRIVERS, THREAT WARNINGS & QUARTERLY BOARD MEETINGS ----------
+    // Board confidence change per second, broken into named causes so the player can see why.
+    function getBoardDrivers(cs, netRate) {
+      const d = [];
+      const add = (label, v) => { if (v) d.push({ label, perSec: v * 0.14 }); };
+      const cashPanic = netRate < 0 && (!state.training || state.cash < cs.burn * 35);
+      add('Enterprise Sales team', (state.teamRoles.ent_sales || 0) * 0.25);
+      if (state.staff.claire) add('Claire on the board', 0.9);
+      if (cashPanic) add('Burning cash with no runway', -0.65);
+      else add(netRate >= 0 ? 'Profitable' : 'Losing money', netRate >= 0 ? 0.08 : -0.05);
+      if (state.staff.viktor && state.safety < 40) add('Viktor vs. low safety (<40%)', -1.3);
+      if (state.publicTrust < 35) add(`Public trust below 35% (${Math.round(state.publicTrust)}%)`, -0.70);
+      if (getSotaMultiplier() < 0.70) add('Your model is far behind SOTA', -0.50);
+      return d;
+    }
+
+    // Anything that can end the run within ~3 minutes gets a named warning
+    function getThreats() {
+      const out = [];
+      const cs = getComputeStats();
+      const net = getRevenueRate() - cs.burn;
+      if (state.stage === 1) {
+        const bill = getMonthlyBedroomBill();
+        const atBill = state.cash + net * state.billTimer;
+        if (atBill < bill) out.push({ eta: state.billTimer, text: `Rent due in ${fmtDur(state.billTimer)} and you'll be ${fmtCash(bill - atBill)} short${state.missedBills ? ' (a second miss = eviction)' : ''}. Take a contract or shrink your burn.` });
+      } else {
+        const drivers = getBoardDrivers(cs, net);
+        const rate = drivers.reduce((s, x) => s + x.perSec, 0);
+        if (rate < 0) {
+          const eta = state.boardConfidence / -rate;
+          const worst = drivers.filter(x => x.perSec < 0).sort((a, b) => a.perSec - b.perSec)[0];
+          if (eta < 240) out.push({ eta, text: `Board coup in ~${fmtDur(eta)}. Main cause: ${worst ? worst.label : 'falling confidence'}.` });
+        }
+        if (net < 0 && state.cash > 0) {
+          const eta = state.cash / -net;
+          if (eta < 180) out.push({ eta, text: `Cash runs out in ~${fmtDur(eta)} (burn ${fmtCash(cs.burn)}/s > revenue ${fmtCash(getRevenueRate())}/s). Free up GPUs for serving, finish a contract, or cut staff.` });
+        }
+        if (state.stage === 3) {
+          const leakMult = (state.staff.wen ? 1.08 : 1.0) * (getCharter() ? getCharter().rivalLeak : 1.0);
+          for (const rv of state.rivals) {
+            const eta = (100 - rv.progress) / Math.max(1e-6, rv.rate * leakMult);
+            if (eta < 300) out.push({ eta, text: `${rv.name} reaches the Singularity in ~${fmtDur(eta)}.` });
+          }
+        }
+      }
+      return out.sort((a, b) => a.eta - b.eta);
+    }
+
+    function renderThreatBanner() {
+      const el = document.getElementById('threat-banner');
+      if (!el) return;
+      const threats = state.gameOver ? [] : getThreats();
+      if (!threats.length) { el.classList.add('hidden'); return; }
+      el.classList.remove('hidden');
+      const txt = document.getElementById('threat-text');
+      txt.textContent = threats.slice(0, 2).map(t => t.text).join('  ·  ');
+    }
+
+    function openBoardMeeting() {
+      const cs = getComputeStats();
+      const net = getRevenueRate() - cs.burn;
+      const drivers = getBoardDrivers(cs, net);
+      const last = state.lastMeeting || { board: state.boardConfidence, trust: state.publicTrust, safety: state.safety, cash: state.cash };
+      const delta = (now, then) => `${Math.round(now)}% (${now - then >= 0 ? '+' : ''}${Math.round(now - then)} since last meeting)`;
+      const beatSota = state.bestIQ >= state.industrySotaIQ;
+      const budget = Math.round(Math.max(getRevenueRate(), cs.burn) * 60);
+      const meta = [
+        `Board confidence: ${delta(state.boardConfidence, last.board)}`,
+        `Public trust: ${delta(state.publicTrust, last.trust)}${state.publicTrust < 45 ? ' · below 35% the board starts bleeding' : ''}`,
+        `Safety: ${delta(state.safety, last.safety)}`,
+        `Cash: ${fmtCash(state.cash)} · ${net >= 0 ? `profit +${fmtCash(net)}/s` : `burning ${fmtCash(-net)}/s (~${fmtDur(state.cash / -net)} runway)`}`,
+        ...drivers.map(x => `${x.perSec >= 0 ? '▲' : '▼'} ${x.label}: ${x.perSec >= 0 ? '+' : ''}${(x.perSec * 60).toFixed(1)}%/min board`)
+      ];
+      state.lastMeeting = { board: state.boardConfidence, trust: state.publicTrust, safety: state.safety, cash: state.cash };
+      const done = (msg, tone = 'info') => { addLog(msg, tone); closeModal(); };
+      Sound.alert();
+      showModal({
+        kicker: `QUARTERLY BOARD MEETING · ${fmtDate(state.year)}`,
+        title: state.boardConfidence < 40 ? 'The board is losing patience' : (beatSota ? 'The board wants to hear your roadmap' : 'The board is asking about the competition'),
+        body: 'Here is where the company stands and what is moving the board. Pick the agenda item you lead with.',
+        meta,
+        actions: [
+          { label: `Present the roadmap (${beatSota ? '+8' : '+3'} board${beatSota ? ', you lead the Arena' : ''})`, style: 'btn-primary', fn: () => {
+            state.boardConfidence = clamp(state.boardConfidence + (beatSota ? 8 : 3), 0, 100);
+            done(`Board meeting: roadmap presented (+${beatSota ? 8 : 3}% Board).`, 'good');
+          }},
+          { label: 'Announce an independent safety review (+5 safety, +4 trust, -2 board)', style: 'btn-success', fn: () => {
+            state.safety = clamp(state.safety + 5, 0, 100);
+            state.publicTrust = clamp(state.publicTrust + 4, 0, 100);
+            state.boardConfidence = clamp(state.boardConfidence - 2, 0, 100);
+            done('Board meeting: safety review announced (+5% Safety, +4% Trust, -2% Board).', 'good');
+          }},
+          { label: `Ask for more budget (+${fmtCash(budget)}, -6 board)`, style: 'btn-warning', fn: () => {
+            state.cash += budget;
+            state.boardConfidence = clamp(state.boardConfidence - 6, 0, 100);
+            done(`Board meeting: secured ${fmtCash(budget)} extra budget (-6% Board).`, 'warn');
+          }}
+        ]
+      });
+    }
+
+    // ---------- DRAFTS: EXECUTIVE CANDIDATES & ONE SUPPLIER PER STAGE ----------
+    function refreshLegendDraft(force = false) {
+      const pool = STAFF_ROSTER.filter(s => !state.staff[s.id] && !(state.legendDraft || []).includes(s.id));
+      const keep = force ? [] : (state.legendDraft || []).filter(id => !state.staff[id]);
+      const fresh = [...pool].sort(() => Math.random() - 0.5);
+      while (keep.length < 3 && fresh.length) keep.push(fresh.shift().id);
+      state.legendDraft = keep.slice(0, 3);
+      state.draftTimer = 240;
+    }
+    function getRecruiterCost() { return Math.round(Math.max(150000, getRevenueRate(1) * 20)); }
+    function payRecruiter() {
+      const cost = getRecruiterCost();
+      if (state.cash < cost) return;
+      state.cash -= cost;
+      refreshLegendDraft(true);
+      Sound.click();
+      addLog(`Headhunters brought three new executive candidates (${fmtCash(cost)}).`, 'info');
+      renderTab();
+    }
+    function tickLegendDraft(dt) {
+      if (state.stage < 2) return;
+      if (!state.legendDraft || !state.legendDraft.length) { refreshLegendDraft(true); if (state.activeTab === 'staff') renderTab(); return; }
+      state.draftTimer -= dt;
+      if (state.draftTimer <= 0) {
+        refreshLegendDraft(true);
+        addLog('New executive candidates are on the market (Talent tab).', 'info');
+        if (state.activeTab === 'staff' && !isModalOpen()) renderTab();
+      }
+    }
+
+    // The first brand you buy from in a stage becomes your supplier for that whole stage
+    function getSupplierLock() { return state.supplierLock && state.supplierLock.stage === state.stage ? state.supplierLock.brand : null; }
+    function lockSupplier() {
+      if (getSupplierLock()) return;
+      const b = getActiveBrand();
+      state.supplierLock = { stage: state.stage, brand: b.id };
+      addLog(`Signed an exclusive supply deal with ${b.name} for this era. Your hardware comes from them until the next stage.`, 'info');
+    }
+
     // ---------- PLAYER ACTIONS ----------
     function selectBrand(brandId) {
       const b = getBrand(brandId);
       if (b.minStage > state.stage) return;
+      const locked = getSupplierLock();
+      if (locked && locked !== b.id) {
+        Sound.alert();
+        addLog(`You're locked into ${getBrand(locked).name} until the next stage.`, 'warn');
+        return;
+      }
       state.selectedBrand = b.id;
       Sound.click();
       renderTab();
@@ -1564,6 +1750,7 @@
       if (state.cash < cost) return;
 
       state.cash -= cost;
+      if (item.brandable) lockSupplier();
       state.ownedHw[id] = owned + 1;
       if (item.brandable) {
         if (!state.ownedHwByBrand[id]) state.ownedHwByBrand[id] = { amx: 0, intex: 0, nvidio: 0, tenso: 0 };
@@ -1635,12 +1822,14 @@
     function hireStaff(id) {
       const s = STAFF_ROSTER.find(x => x.id === id);
       if (!s || state.staff[id]) return;
+      if (!(state.legendDraft || []).includes(id)) return; // only candidates currently on the market
       if (getLegendCount() >= MAX_LEGENDS || getUsedDesks() >= state.deskCap) return;
       const cost = getLegendCost(s);
       if (state.cash < cost) return;
 
       state.cash -= cost;
       state.staff[id] = true;
+      state.legendDraft = (state.legendDraft || []).filter(x => x !== id);
       Sound.buy();
       spawnOrb(`LEAD: ${s.name}`, '#f59e0b');
       addLog(`Recruited Executive Lead ${s.name} (${s.role})!`, 'good');
@@ -2665,6 +2854,7 @@
       if (freeGw < offer.gw || state.cash < offer.cost) return;
 
       state.cash -= offer.cost;
+      lockSupplier();
       state.dcBuilds.push({
         regionId: reg.id,
         regionName: reg.name,
@@ -2685,6 +2875,7 @@
       const offer = getChipOffer();
       if (state.cash < offer.cost) return;
       state.cash -= offer.cost;
+      lockSupplier();
       state.globalChipPool -= 10;
       state.playerChips += offer.units;
       state.chipPrice = Math.round(state.chipPrice * 1.09);
@@ -3536,6 +3727,7 @@
       // Client contracts & research experiments run on their reserved share of the GPU pool
       tickContracts(dt);
       tickExperiments(dt);
+      tickStarterGoals();
 
       // Active Training Run — Pure Engineering Stability (NO reflex Loss Spike whack-a-mole!)
       if (state.training) {
@@ -3601,12 +3793,16 @@
         }
         state.safety = clamp(state.safety + safetyDelta * dt * 0.14, 0, 100);
 
-        const cashPanic = netRate < 0 && (!state.training || state.cash < cs.burn * 35);
-        let boardDelta = (state.teamRoles.ent_sales || 0) * 0.25 + (state.staff.claire ? 0.9 : 0) + (cashPanic ? -0.65 : (netRate >= 0 ? 0.08 : -0.05));
-        if (state.staff.viktor && state.safety < 40) boardDelta -= 1.3;
-        if (state.publicTrust < 35) boardDelta -= 0.70;
-        if (getSotaMultiplier() < 0.70) boardDelta -= 0.50;
-        state.boardConfidence = clamp(state.boardConfidence + boardDelta * dt * 0.14, 0, 100);
+        const boardRate = getBoardDrivers(cs, netRate).reduce((sum, x) => sum + x.perSec, 0);
+        state.boardConfidence = clamp(state.boardConfidence + boardRate * dt, 0, 100);
+
+        // Quarterly board meeting: where you stand, what's moving the board, and one agenda call
+        state.boardMeetingTimer -= dt;
+        if (state.boardMeetingTimer <= 0 && !isModalOpen()) {
+          state.boardMeetingTimer = 420;
+          openBoardMeeting();
+        }
+        tickLegendDraft(dt);
 
         if (state.boardConfidence <= 0) { triggerEnding('board_coup'); return; }
         if (state.cash < 0) {
@@ -4188,6 +4384,7 @@
       trainBtn.textContent = state.training ? 'Training...' : (runFits ? `Train (${fmtCash(trainCost)})` : `Need ${pctTxt(getTrainShare())} free GPUs`);
       document.getElementById('rng-compute-split').disabled = !!state.training;
       renderPoolBar();
+      renderThreatBanner();
 
       renderEraProgress();
       const tok = getTokenomics();
@@ -4220,7 +4417,13 @@
         rivalBox.classList.add('hidden');
         const c1 = !!state.techs.scaling_laws, c2 = state.bestIQ >= 175, c3 = state.cash >= 750000 && state.modelsShipped >= 5;
         pct = ((c1 ? 34 : (state.techs.transformers ? 17 : 0)) + Math.min(33, (state.bestIQ / 175) * 33) + Math.min(33, (Math.max(0, state.cash) / 750000) * 33));
-        cl.innerHTML = `
+        const sg = state.starterGoal < STARTER_GOALS.length ? STARTER_GOALS[state.starterGoal] : null;
+        const sgReward = sg ? [sg.cash ? `+${fmtCash(sg.cash)}` : '', sg.rp ? `+${sg.rp} RP` : ''].filter(Boolean).join(' · ') : '';
+        cl.innerHTML = (sg ? `
+          <div class="subpanel px-2 py-1.5 flex justify-between gap-2" style="border-color: var(--primary);">
+            <span class="truncate"><strong style="color:var(--primary);">Next goal ${state.starterGoal + 1}/${STARTER_GOALS.length}:</strong> ${sg.text}</span>
+            <span class="font-mono shrink-0" style="color:var(--success);">${sgReward}</span>
+          </div>` : '') + `
           <div class="flex justify-between gap-2"><span class="truncate">${c1 ? '✓' : '○'} Research Transformers &amp; Scaling Laws</span><span class="font-mono shrink-0">${c1 ? 'Done' : (state.techs.transformers ? '1/2' : '0/2')}</span></div>
           <div class="flex justify-between gap-2"><span class="truncate">${c2 ? '✓' : '○'} Reach L3 Few-Shot LLM (IQ 175)</span><span class="font-mono shrink-0">${fmtNum(state.bestIQ)}/175</span></div>
           <div class="flex justify-between gap-2"><span class="truncate">${c3 ? '✓' : '○'} Seed Capital ($750K) &amp; 5 Models</span><span class="font-mono shrink-0">${fmtCash(state.cash)} · ${state.modelsShipped}/5</span></div>
@@ -4317,11 +4520,15 @@
             <span class="font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Equipment Brand</span>
             <span class="font-mono font-semibold" style="color:${active.color};">${active.name} ${active.stageLine[state.stage]}</span>
           </div>
+          <div class="text-xs leading-snug" style="color:${getSupplierLock() ? 'var(--warning)' : 'var(--muted-foreground)'};">${getSupplierLock()
+            ? `Supply deal signed: ${active.name} for the rest of this stage.`
+            : 'Choose carefully: your first purchase this stage locks this brand in as your supplier until the next stage.'}</div>
           <div class="grid ${avail.length === 4 ? 'grid-cols-4' : 'grid-cols-3'} gap-1">
             ${avail.map(b => {
               const isAct = b.id === active.id;
+              const lockedOut = !!getSupplierLock() && !isAct;
               return `
-                <button class="btn text-xs py-1 px-1.5 ${isAct ? 'btn-primary' : ''}"
+                <button class="btn text-xs py-1 px-1.5 ${isAct ? 'btn-primary' : ''}" ${lockedOut ? 'disabled' : ''}
                         style="${isAct ? `background:${b.color}; color:#fff; border-color:transparent;` : ''}"
                         onclick="selectBrand('${b.id}')">
                   <span style="display:inline-block;width:7px;height:7px;border-radius:999px;background:${isAct ? '#fff' : b.color};"></span>
@@ -4679,9 +4886,12 @@
 
           <div class="space-y-1.5 pt-1">
             <div class="flex items-center justify-between">
-              <span class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">16 Executive Star Legends (${leadCount}/${MAX_LEGENDS} Cap)</span>
+              <span class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Executive Leads (${leadCount}/${MAX_LEGENDS} Cap)</span>
+              <span class="text-xs font-mono text-[var(--muted-foreground)]">new candidates in <span id="draft-timer">${fmtDur(state.draftTimer)}</span></span>
             </div>
-            ${STAFF_ROSTER.map(s => {
+            <div class="text-xs text-[var(--muted-foreground)] leading-snug">Three of the 16 legends are on the market at a time. Hire one, wait for the next batch, or pay headhunters for a fresh three.</div>
+            <button id="btn-recruiter" class="btn w-full font-mono" ${state.cash < getRecruiterCost() ? 'disabled' : ''} onclick="payRecruiter()">Pay headhunters for 3 new candidates (${fmtCash(getRecruiterCost())})</button>
+            ${STAFF_ROSTER.filter(s => state.staff[s.id] || (state.legendDraft || []).includes(s.id)).sort((a, b) => (state.staff[b.id] ? 1 : 0) - (state.staff[a.id] ? 1 : 0)).map(s => {
               const hired = !!state.staff[s.id];
               const cost = getLegendCost(s);
               const full = !hired && (leadCount >= MAX_LEGENDS || usedDesks >= state.deskCap);
@@ -4860,6 +5070,8 @@
           const s = STAFF_ROSTER.find(x => x.id === btn.dataset.legendBtn);
           if (s) btn.disabled = leadCount >= MAX_LEGENDS || usedDesks >= state.deskCap || state.cash < getLegendCost(s);
         });
+        const dt = document.getElementById('draft-timer'); if (dt) dt.textContent = fmtDur(state.draftTimer);
+        const rb = document.getElementById('btn-recruiter'); if (rb) rb.disabled = state.cash < getRecruiterCost();
       } else if (state.activeTab === 'global') {
         const chipOffer = getChipOffer(activeBrand.id);
         const chipBtn = document.getElementById('btn-buy-chips');
