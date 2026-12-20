@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SCALING LAW v4 — 10-Hour AI Tycoon Incremental</title>
+  <title>SCALING LAW v5 — 10-Hour AI Tycoon Incremental</title>
   <meta name="description" content="Playable 10-hour 3-stage AI tycoon incremental game with Engineering Stability, Data Wall, Red Queen SOTA, multi-brand silicon, 16 AI legends, lab charters, autosave, and 3D Earth hyperscale race." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Ctext x='16' y='22' font-family='sans-serif' font-size='15' font-weight='900' text-anchor='middle' fill='white'%3ESL%3C/text%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
@@ -169,6 +169,7 @@
       <!-- CONTROLS -->
       <div class="flex items-center gap-1 shrink-0">
         <button id="btn-speed" class="btn font-mono tabular" title="Simulation speed (1× / 2× / 4×)">1× Speed</button>
+        <button id="btn-theme" class="btn" title="Toggle dark / light theme">Theme: Dark</button>
         <button id="btn-save" class="btn" title="Save, export, or import your 10-hour run">Save</button>
         <button id="btn-mute" class="btn" title="Toggle Web Audio chimes">SFX On</button>
         <button id="btn-reset" class="btn" title="Reset run">Reset</button>
@@ -291,6 +292,7 @@
                   Dataset Prep
                   <select id="sel-dataset" class="w-full rounded-md px-2 py-1 text-xs bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]">
                     <option value="public">Web Crawl ($350)</option>
+                    <option value="images">Photo Archive ($1.8K)</option>
                     <option value="curated">Wiki+Books ($2.4K)</option>
                     <option value="code">Code+ArXiv ($14K)</option>
                   </select>
@@ -325,6 +327,15 @@
               </div>
 
               <label class="block text-[var(--muted-foreground)]">
+                Training Corpus Strategy
+                <select id="sel-corpus" class="mt-0.5 w-full rounded-md px-2 py-1 text-xs bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]">
+                  <option value="web">Scraped Web (free · noisy · -2 Trust)</option>
+                  <option value="licensed">Licensed Archives (+30% cost · +14% IQ)</option>
+                  <option value="synthetic">Synthetic Self-Play (+12% cost · beats Data Wall)</option>
+                </select>
+              </label>
+
+              <label class="block text-[var(--muted-foreground)]">
                 Commercialization Channel
                 <select id="sel-gtm" class="mt-0.5 w-full rounded-md px-2 py-1 text-xs bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]">
                   <option value="api">Pay-Per-Token API (Balanced)</option>
@@ -334,6 +345,8 @@
                 </select>
               </label>
             </div>
+
+            <div id="ds-hint" class="text-xs leading-snug text-[var(--muted-foreground)]"></div>
 
             <div class="space-y-1 pt-0.5">
               <div class="flex items-center justify-between gap-2">
@@ -512,23 +525,31 @@
     };
 
     // ---------- STATIC GAME DATA ----------
+    // Each brand has a real specialty AND a real weakness -> no strictly-best vendor!
+    //  costMult/perfMult/powerMult/burnMult = purchase & running economics
+    //  iqEdge  = multiplier on next-model IQ (training strength)   revEdge = multiplier on serving revenue
+    //  vram    = relief on the Data Wall (big memory fits bigger corpora)   stab = training-run stability
     const HARDWARE_BRANDS = [
-      { id: 'amx', minStage: 1, name: 'AMX', tagline: 'Budget', color: '#ef4444',
-        costMult: 0.68, perfMult: 0.78, powerMult: 1.10, burnMult: 0.80, rpBonus: 0.00, shockResist: 0.50,
+      { id: 'amx', minStage: 1, name: 'AMX', tagline: 'Budget / VRAM', color: '#ef4444',
+        costMult: 0.68, perfMult: 0.82, powerMult: 1.20, burnMult: 0.85, rpBonus: 0.00, shockResist: 0.50,
+        stab: -0.08, iqEdge: 1.00, revEdge: 0.94, vram: 0.45,
         stageLine: { 1: 'RadeX', 2: 'Instinct', 3: 'Instinct Mega' },
-        summary: '-32% Cost · 0.78× Perf · +10% Power · Shock Resistant' },
-      { id: 'intex', minStage: 1, name: 'Intex', tagline: 'Cool/Steady', color: '#3b82f6',
-        costMult: 0.84, perfMult: 0.88, powerMult: 0.80, burnMult: 0.86, rpBonus: 0.03, shockResist: 0.72,
+        summary: 'Budget & memory-rich: -32% cost, +45% Data-Wall relief, shock-resistant. Runs hot (+20% power), flaky (-8% stability), weaker serving (-6% rev).' },
+      { id: 'intex', minStage: 1, name: 'Intex', tagline: 'Cool / Steady', color: '#3b82f6',
+        costMult: 0.88, perfMult: 0.88, powerMult: 0.74, burnMult: 0.86, rpBonus: 0.03, shockResist: 0.72,
+        stab: 0.12, iqEdge: 1.00, revEdge: 1.12, vram: 0.10,
         stageLine: { 1: 'ArcPro', 2: 'Gaudi', 3: 'Gaudi Campus' },
-        summary: '-16% Cost · 0.88× Perf · -20% Power & Heat' },
-      { id: 'nvidio', minStage: 1, name: 'Nvidio', tagline: 'Flagship', color: '#22c55e',
-        costMult: 1.15, perfMult: 1.20, powerMult: 1.00, burnMult: 1.10, rpBonus: 0.10, shockResist: 1.25,
+        summary: 'Cool & reliable: -26% power, +12% stability, +12% serving revenue, -12% cost. Slower silicon (0.88x perf), no training edge.' },
+      { id: 'nvidio', minStage: 1, name: 'Nvidio', tagline: 'Training King', color: '#22c55e',
+        costMult: 1.16, perfMult: 1.26, powerMult: 1.08, burnMult: 1.08, rpBonus: 0.10, shockResist: 1.25,
+        stab: 0.06, iqEdge: 1.12, revEdge: 0.96, vram: 0.00,
         stageLine: { 1: 'GeForceX', 2: 'Hopper/B', 3: 'Blackwell Pod' },
-        summary: '+15% Cost · 1.20× Perf · +10% RP · Pricier in Shocks' },
-      { id: 'tenso', minStage: 2, name: 'Tenso', tagline: 'Low-Power ASIC', color: '#f59e0b',
-        costMult: 0.94, perfMult: 1.04, powerMult: 0.65, burnMult: 0.76, rpBonus: 0.05, shockResist: 0.68,
+        summary: 'Training king: +12% model IQ, +10% RP, +6% stability. Costs +16%, power-hungry, weaker at serving (-4% rev), price spikes hit hardest.' },
+      { id: 'tenso', minStage: 2, name: 'Tenso', tagline: 'Serving ASIC', color: '#f59e0b',
+        costMult: 0.96, perfMult: 1.00, powerMult: 0.62, burnMult: 0.76, rpBonus: 0.05, shockResist: 0.68,
+        stab: 0.08, iqEdge: 0.88, revEdge: 1.22, vram: 0.15,
         stageLine: { 1: 'Core', 2: 'TPU Pod', 3: 'Matrix ASIC' },
-        summary: '-6% Cost · 1.04× Perf · -35% Power / GW' }
+        summary: 'Serving ASIC: +22% revenue, -38% power, +8% stability. Poor at training (-12% model IQ): pair it with Nvidio for training.' }
     ];
 
     const LAB_CHARTERS = {
@@ -716,6 +737,9 @@
         industrySotaIQ: 10,   // Red Queen SOTA tracker!
         highestTierIdx: 0,
         trainingTokensB: 0.25,
+        dsKey: null,      // last dataset used (reuse of curated data goes stale!)
+        dsStreak: 0,
+        corpusStrategy: 'web',
         hype: 10,
         publicTrust: 75,
         safety: 76,
@@ -812,6 +836,50 @@
       return Math.round(cost);
     }
 
+    // ---------- DATASETS (choice + cost matter!) ----------
+    // Stage 1: fit depends on the ARCHITECTURE you train. Premium data gets STALE if reused back-to-back,
+    // and licensing costs climb with every model you ship. Web crawl is cheap, endless, but noisy.
+    const DATASETS_S1 = {
+      public:  { name: 'Web Crawl',     cost: 350,   scale: 0,    stale: false, stab: -0.06, rp: 0,  fit: { classifier: 1.00, rnn: 1.00, llm: 1.00 }, blurb: 'Endless & cheap, but noisy (-6% stability).' },
+      images:  { name: 'Photo Archive', cost: 1800,  scale: 0.10, stale: true,  stab: 0.02,  rp: 0,  fit: { classifier: 1.50, rnn: 0.90, llm: 0.80 }, blurb: 'Labeled photos: vision nets love it, text models hate it.' },
+      curated: { name: 'Wiki+Books',    cost: 2400,  scale: 0.12, stale: true,  stab: 0.04,  rp: 0,  fit: { classifier: 1.05, rnn: 1.45, llm: 1.50 }, blurb: 'Clean language data (+4% stability). Best for RNN/LLM.' },
+      code:    { name: 'Code+ArXiv',    cost: 14000, scale: 0.15, stale: true,  stab: 0.00,  rp: 45, fit: { classifier: 0.95, rnn: 1.20, llm: 1.90 }, blurb: 'Reasoning-rich: huge for LLMs, +45 RP of papers read per run.' }
+    };
+    // Stage 2/3: pick your corpus strategy each run.
+    const CORPUS_S2 = {
+      web:       { name: 'Scraped Web',         costMult: 1.00, iq: 1.00, stab: -0.05, corpus: 1.00, trust: -2, stale: false, blurb: 'Free & endless, but noisy (-5% stability) and scraping bleeds -2 Trust per run.' },
+      licensed:  { name: 'Licensed Archives',   costMult: 1.30, iq: 1.14, stab: 0.03,  corpus: 1.35, trust: 2,  stale: true,  blurb: '+30% run cost, +14% IQ, +35% effective corpus, +2 Trust. Goes stale if reused.' },
+      synthetic: { name: 'Synthetic Self-Play', costMult: 1.12, iq: 1.10, stab: -0.09, corpus: 2.20, trust: 0,  stale: true,  blurb: '+10% IQ and 2.2x effective corpus (beats the Data Wall) but model-collapse risk; Data Curators / Synthetic Foundry tame it.' }
+    };
+
+    function getDatasetKey() {
+      if (state.stage === 1) {
+        const k = document.getElementById('sel-dataset')?.value;
+        return DATASETS_S1[k] ? k : 'public';
+      }
+      const k = document.getElementById('sel-corpus')?.value || state.corpusStrategy;
+      return CORPUS_S2[k] ? k : 'web';
+    }
+
+    // One consolidated view of the currently-selected dataset: IQ mult, stability mod, cost, corpus factor...
+    function getDatasetProfile() {
+      const key = getDatasetKey();
+      const streak = state.dsKey === key ? state.dsStreak : 0;
+      if (state.stage === 1) {
+        const d = DATASETS_S1[key];
+        const arch = document.getElementById('sel-model-type')?.value || 'classifier';
+        const fit = d.fit[arch] || 1.0;
+        const stalePen = d.stale ? Math.max(0.72, 1 - 0.09 * streak) : 1.0;
+        const cost = Math.round(d.cost * (1 + d.scale * state.modelsShipped));
+        return { key, name: d.name, iq: fit * stalePen, fit, stalePen, streak, stab: d.stab, cost, costMult: 1, corpus: 1, trust: 0, rp: d.rp, blurb: d.blurb, stale: d.stale };
+      }
+      const d = CORPUS_S2[key];
+      const stalePen = d.stale ? Math.max(0.72, 1 - 0.09 * streak) : 1.0;
+      let stab = d.stab;
+      if (key === 'synthetic') stab = clamp(-0.09 + (state.teamRoles.data_cur || 0) * 0.025 + (state.techs.synth_data ? 0.06 : 0), -0.09, 0.03);
+      return { key, name: d.name, iq: d.iq * stalePen, fit: d.iq, stalePen, streak, stab, cost: 0, costMult: d.costMult, corpus: d.corpus, trust: d.trust, rp: 0, blurb: d.blurb, stale: d.stale };
+    }
+
     function getBrandPerfAdjusted(brand) {
       let p = brand.perfMult;
       if (state.kernelStrategy === 'cuda') {
@@ -894,8 +962,7 @@
       let brandRpWeight = 0;
       let brandStabWeight = 0;
       let totalBrandUnits = 0;
-
-      const brandStabMap = { amx: -0.08, intex: 0.12, nvidio: 0.06, tenso: 0.08 };
+      let tfW = 0, iqW = 0, revW = 0, vramW = 0; // TF-weighted brand traits
 
       for (const item of HARDWARE_ITEMS) {
         const count = state.ownedHw[item.id] || 0;
@@ -907,12 +974,16 @@
           for (const b of HARDWARE_BRANDS) {
             const c = map[b.id] || 0;
             if (!c) continue;
-            if (item.tf) rawTF += item.tf * getBrandPerfAdjusted(b) * c;
+            if (item.tf) {
+              const chunk = item.tf * getBrandPerfAdjusted(b) * c;
+              rawTF += chunk;
+              tfW += chunk; iqW += chunk * b.iqEdge; revW += chunk * b.revEdge; vramW += chunk * b.vram;
+            }
             if (item.kw) powerUsedKW += item.kw * b.powerMult * c;
             if (item.burn) burn += item.burn * b.burnMult * c;
             if (item.racks) rackUsed += item.racks * c;
             brandRpWeight += b.rpBonus * c;
-            brandStabWeight += (brandStabMap[b.id] || 0) * c;
+            brandStabWeight += b.stab * c;
             totalBrandUnits += c;
           }
         } else {
@@ -937,11 +1008,13 @@
             for (const b of HARDWARE_BRANDS) {
               const c = bmap[b.id] || 0;
               if (!c) continue;
-              globalEF += c * reg.efPerDc * getBrandPerfAdjusted(b) * reg.coolBonus * chipScale;
+              const efChunk = c * reg.efPerDc * getBrandPerfAdjusted(b) * reg.coolBonus * chipScale;
+              globalEF += efChunk;
+              tfW += efChunk; iqW += efChunk * b.iqEdge; revW += efChunk * b.revEdge; vramW += efChunk * b.vram;
               totalPlayerGW += c * reg.gwPerDc * b.powerMult;
               burn += c * 14.0e6 * b.burnMult;
               brandRpWeight += b.rpBonus * c * 2;
-              brandStabWeight += (brandStabMap[b.id] || 0) * c * 2;
+              brandStabWeight += b.stab * c * 2;
               totalBrandUnits += c * 2;
             }
           }
@@ -977,7 +1050,8 @@
       const brandRpMult = 1 + (totalBrandUnits > 0 ? brandRpWeight / totalBrandUnits : 0);
       const brandStabBonus = totalBrandUnits > 0 ? brandStabWeight / totalBrandUnits : 0;
       const effectiveTF = rawTF * mfu * eff * throttle;
-      return { rawTF, effectiveTF, powerUsedKW, powerCapKW, roomSlotsUsed, roomSlotsCap, rackUsed, rackCap, throttle, burn, totalPlayerGW, globalEF, brandRpMult, brandStabBonus };
+      const iqEdge = tfW > 0 ? iqW / tfW : 1, revEdge = tfW > 0 ? revW / tfW : 1, vramRelief = tfW > 0 ? vramW / tfW : 0;
+      return { iqEdge, revEdge, vramRelief, rawTF, effectiveTF, powerUsedKW, powerCapKW, roomSlotsUsed, roomSlotsCap, rackUsed, rackCap, throttle, burn, totalPlayerGW, globalEF, brandRpMult, brandStabBonus };
     }
 
     // Pure Engineering Stability (0.38 - 0.98): replaces reflex Loss Spikes!
@@ -995,6 +1069,7 @@
       stab += (state.teamRoles.cuda_eng || 0) * 0.035;
       stab += (state.ownedHw.infiniband || 0) * 0.08;
       if (state.staff.greg) stab += 0.18;
+      stab += getDatasetProfile().stab;
       if (state.stage >= 2 && state.kernelStrategy === 'open_kernel') stab -= 0.04;
       if (state.stage >= 2 && state.kernelStrategy === 'cuda') stab += 0.05;
       return clamp(stab, 0.38, 0.98);
@@ -1007,7 +1082,8 @@
       const neededTokensB = state.stage === 2
         ? Math.max(400, Math.pow(Math.max(1000, cs.effectiveTF), 0.78) * 0.35)
         : Math.max(18000, Math.pow(Math.max(10, cs.globalEF), 1.15) * 450);
-      const ratio = state.trainingTokensB / neededTokensB;
+      const dp = getDatasetProfile();
+      const ratio = (state.trainingTokensB * dp.corpus * (1 + cs.vramRelief)) / neededTokensB;
       if (ratio >= 1.0) return 1.0;
       return clamp(0.55 + ratio * 0.45, 0.55, 1.0);
     }
@@ -1056,7 +1132,7 @@
         if (state.rentComputeActive) {
           // TRAINING LOCKOUT: Active Stage 1 training locks 70% of GPU rental output!
           const lockout = state.training ? 0.30 : 1.0;
-          rev = Math.pow(Math.max(1, cs.effectiveTF), 0.50) * (0.75 + Math.pow(state.bestIQ, 0.63) * 0.24) * lockout * sotaMult;
+          rev = Math.pow(Math.max(1, cs.effectiveTF), 0.50) * (0.75 + Math.pow(state.bestIQ, 0.63) * 0.24) * lockout * sotaMult * cs.revEdge;
         }
         if (state.techs.chat_wrapper) rev *= 1.65;
       } else {
@@ -1066,7 +1142,7 @@
         let base = state.stage === 3
           ? Math.pow(infCompute, 0.35) * Math.pow(Math.max(10, state.bestIQ), 0.46) * 320.0
           : Math.pow(infCompute, 0.41) * Math.pow(Math.max(10, state.bestIQ), 0.60) * 16.5;
-        base *= sotaMult;
+        base *= sotaMult * cs.revEdge;
         base *= (1 + (state.teamRoles.har_eng || 0) * 0.08 + (state.teamRoles.ent_sales || 0) * 0.06);
         const ch = getCharter();
         if (ch) base *= ch.apiMult;
@@ -1120,14 +1196,13 @@
 
     function getTrainingUpfrontCost() {
       if (state.stage === 1) {
-        const ds = document.getElementById('sel-dataset')?.value || 'public';
-        return ds === 'code' ? 14000 : (ds === 'curated' ? 2400 : 350);
+        return getDatasetProfile().cost;
       }
       const trainFrac = (100 - state.computeSplit) / 100;
       const base = state.stage === 2
         ? Math.max(380000, getRevenueRate() * 28 * trainFrac)
         : Math.max(1.2e9, getRevenueRate() * 34 * trainFrac);
-      return Math.round(base * (state.staff.feilin ? 1.12 : 1.0));
+      return Math.round(base * (state.staff.feilin ? 1.12 : 1.0) * getDatasetProfile().costMult);
     }
 
     function estimateNextModelIQ() {
@@ -1139,21 +1214,19 @@
 
       if (state.stage === 1) {
         const mt = document.getElementById('sel-model-type')?.value || 'classifier';
-        const ds = document.getElementById('sel-dataset')?.value || 'public';
         if (mt === 'rnn') typeBonus = 1.24;
         if (mt === 'llm') typeBonus = 1.88;
-        if (ds === 'curated') dsBonus = 1.32;
-        if (ds === 'code') dsBonus = 1.72;
+        dsBonus = getDatasetProfile().iq;
       } else {
         const preF = Math.pow(state.sliderPre / 45, 0.52);
         const harF = Math.pow(state.sliderHar / 35, 0.40);
         typeBonus = 1.95 * preF * harF;
         const corpusMult = (1 + Math.log10(Math.max(1, state.trainingTokensB)) * 0.065) * getDataWallMult();
-        dsBonus = (1.0 + (state.teamRoles.har_eng || 0) * 0.04) * corpusMult;
+        dsBonus = (1.0 + (state.teamRoles.har_eng || 0) * 0.04) * corpusMult * getDatasetProfile().iq;
       }
 
       // NO free +2 floor! If you didn't upgrade hardware/tech/corpus, training yields ~0 gain -> Wrapper Penalty!
-      const raw = Math.pow(getAlgoMultiplier(), 0.70) * Math.pow(trainTF, 0.27) * 3.40 * typeBonus * dsBonus;
+      const raw = Math.pow(getAlgoMultiplier(), 0.70) * Math.pow(trainTF, 0.27) * 3.40 * typeBonus * dsBonus * cs.iqEdge;
       return Math.max(Math.round(state.bestIQ * 1.02), Math.round(raw));
     }
 
@@ -1414,6 +1487,7 @@
         return;
       }
       state.cash -= cost;
+      const dsProf = getDatasetProfile();
 
       let modelLabel = `Model v${state.modelsShipped + 1}`;
       if (state.stage === 1) {
@@ -1440,13 +1514,18 @@
         lossHistory: [3.2],
         stability,
         stabilityChecked: false,
+        dsName: dsProf.name,
+        dsRp: dsProf.rp,
         gtm: state.gtmChannel,
         pre: state.sliderPre,
         har: state.sliderHar,
         saf: state.sliderSaf
       };
+      // Dataset bookkeeping: reuse streaks (stale premium data) & trust effects of your corpus strategy
+      if (state.dsKey === dsProf.key) state.dsStreak += 1; else { state.dsKey = dsProf.key; state.dsStreak = 1; }
+      if (dsProf.trust) state.publicTrust = clamp(state.publicTrust + dsProf.trust, 0, 100);
       Sound.click();
-      addLog(`Launched training run: ${modelLabel} (${fmtCash(cost)} upfront · ${Math.round(stability * 100)}% Stability · Est IQ ~${fmtNum(state.training.targetIQ)}).`, 'info');
+      addLog(`Launched training run: ${modelLabel} (${dsProf.name} · ${fmtCash(cost)} upfront · ${Math.round(stability * 100)}% Stability · Est IQ ~${fmtNum(state.training.targetIQ)}).`, 'info');
       renderAll();
     }
 
@@ -1491,6 +1570,7 @@
       const tr = state.training;
       if (!tr) return;
       state.training = null;
+      if (tr.dsRp) { state.rp += tr.dsRp; addLog(`Your team read the ${tr.dsName} papers: +${tr.dsRp} RP.`, 'good'); }
 
       const prevBestIQ = state.bestIQ;
       const finalIQ = Math.round(tr.targetIQ);
@@ -2274,6 +2354,7 @@
       document.getElementById('lbl-s-har').textContent = `${state.sliderHar}%`;
       document.getElementById('lbl-s-saf').textContent = `${state.sliderSaf}%`;
       document.getElementById('sel-gtm').value = state.gtmChannel || 'api';
+      document.getElementById('sel-corpus').value = state.corpusStrategy || 'web';
     }
 
     function loadGame() {
@@ -3217,6 +3298,7 @@
       const trainCost = getTrainingUpfrontCost();
       const stabPct = Math.round(getRunStabilityChance() * 100);
       const dataWall = getDataWallMult();
+      refreshDatasetUI();
       document.getElementById('est-iq').textContent = `${nextTier.code} · IQ ${fmtNum(nextIQ)} (+${gainPct}%) · ${stabPct}% Stable`;
       const verdictEl = document.getElementById('est-verdict');
       if (state.modelsShipped > 0 && gainPct < 12) {
@@ -3312,6 +3394,34 @@
         const col = l.tone === 'good' ? 'var(--success)' : (l.tone === 'warn' ? 'var(--error)' : 'var(--muted-foreground)');
         return `<div class="flex gap-2"><span class="font-mono shrink-0 text-[var(--muted-foreground)]">[${l.t}]</span><span style="color:${col};">${l.msg}</span></div>`;
       }).join('');
+    }
+
+    // Keeps dataset dropdown labels live (real cost incl. licensing creep, architecture fit, staleness)
+    function refreshDatasetUI() {
+      const dp = getDatasetProfile();
+      if (state.stage === 1) {
+        const arch = document.getElementById('sel-model-type')?.value || 'classifier';
+        const selDs = document.getElementById('sel-dataset');
+        for (const opt of selDs.options) {
+          const d = DATASETS_S1[opt.value]; if (!d) continue;
+          const cost = Math.round(d.cost * (1 + d.scale * state.modelsShipped));
+          const stale = d.stale && state.dsKey === opt.value && state.dsStreak > 0 ? ` · stale -${Math.round((1 - Math.max(0.72, 1 - 0.09 * state.dsStreak)) * 100)}%` : '';
+          const txt = `${d.name} (${fmtCash(cost)}) ×${(d.fit[arch] || 1).toFixed(2)}${stale}`;
+          if (opt.textContent !== txt) opt.textContent = txt;
+        }
+      } else {
+        const selC = document.getElementById('sel-corpus');
+        for (const opt of selC.options) {
+          const d = CORPUS_S2[opt.value]; if (!d) continue;
+          const stale = d.stale && state.dsKey === opt.value && state.dsStreak > 0 ? ` · stale -${Math.round((1 - Math.max(0.72, 1 - 0.09 * state.dsStreak)) * 100)}%` : '';
+          const txt = `${d.name} (${d.costMult === 1 ? 'base cost' : '+' + Math.round((d.costMult - 1) * 100) + '% cost'} · IQ ×${d.iq.toFixed(2)})${stale}`;
+          if (opt.textContent !== txt) opt.textContent = txt;
+        }
+      }
+      const stabTxt = dp.stab === 0 ? '' : ` · Stability ${dp.stab > 0 ? '+' : ''}${Math.round(dp.stab * 100)}%`;
+      const staleTxt = dp.stale && dp.streak > 0 ? ` · STALE from reuse (×${dp.stalePen.toFixed(2)}) — rotate datasets!` : '';
+      const el = document.getElementById('ds-hint');
+      if (el) el.textContent = `${dp.blurb}${stabTxt}${staleTxt}`;
     }
 
     function renderBrandSelectorHTML() {
@@ -3887,6 +3997,7 @@
     document.getElementById('sel-gtm').addEventListener('change', (e) => { state.gtmChannel = e.target.value; renderAll(); });
     document.getElementById('sel-model-type').addEventListener('change', renderHUD);
     document.getElementById('sel-dataset').addEventListener('change', renderHUD);
+    document.getElementById('sel-corpus').addEventListener('change', (e) => { state.corpusStrategy = e.target.value; renderHUD(); });
 
     const sceneCanvas = document.getElementById('scene-canvas');
     sceneCanvas.addEventListener('pointerdown', (e) => {
@@ -3929,7 +4040,7 @@
     loadGame();
     renderAll();
     requestAnimationFrame(loop);
-
+  
     // Standalone Dark/Light theme toggle
     (function() {
       const btn = document.getElementById("btn-theme");
