@@ -312,6 +312,7 @@
             <span><span class="inline-block w-2 h-2 rounded-sm mr-1" style="background: var(--warning);"></span>Contracts <strong id="pool-lbl-jobs" class="font-mono text-[var(--foreground)]">0%</strong></span>
             <span><span class="inline-block w-2 h-2 rounded-sm mr-1" style="background: var(--chart-2);"></span>Experiments <strong id="pool-lbl-exps" class="font-mono text-[var(--foreground)]">0%</strong></span>
             <span><span class="inline-block w-2 h-2 rounded-sm mr-1" style="background: var(--success); opacity: 0.55;"></span>Free, serving <span id="pool-serving-word">rental</span> <strong id="pool-lbl-free" class="font-mono text-[var(--foreground)]">100%</strong></span>
+            <span id="pool-need" title="Customers need GPUs to use your model. Smarter models need more. Below this, some customers go unserved and you earn less; at 0% you earn nothing from serving."></span>
           </div>
         </div>
 
@@ -1203,12 +1204,12 @@
       if (state.stage === 1) {
         if (state.rentComputeActive) {
           // Only the GPUs nobody reserved earn rental income
-          rev = Math.pow(Math.max(1, cs.effectiveTF), 0.50) * (0.75 + Math.pow(state.bestIQ, 0.63) * 0.24) * serving * sotaMult * cs.revEdge;
+          rev = Math.pow(Math.max(1, cs.effectiveTF), 0.50) * (0.75 + Math.pow(state.bestIQ, 0.63) * 0.24) * serving * sotaMult * cs.revEdge * getDemandFactor(serving);
         }
         if (state.techs.chat_wrapper) rev *= 1.65;
       } else {
         // Free racks serve inference; reserved racks (training, contracts, experiments) don't
-        const infCompute = Math.max(1, cs.effectiveTF * Math.max(0.02, serving));
+        const infCompute = Math.max(1, cs.effectiveTF * serving);
         let base = state.stage === 3
           ? Math.pow(infCompute, 0.35) * Math.pow(Math.max(10, state.bestIQ), 0.46) * 320.0
           : Math.pow(infCompute, 0.41) * Math.pow(Math.max(10, state.bestIQ), 0.60) * 16.5;
@@ -1236,7 +1237,7 @@
         }
 
         base *= clamp(0.48 + state.publicTrust / 120, 0.38, 1.38);
-        rev = base;
+        rev = base * getDemandFactor(serving);
         if (state.techs.bio_cure) rev += 220e6;
       }
 
@@ -1330,7 +1331,11 @@
     // ---------- GPU POOL: TRAINING, CONTRACTS & EXPERIMENTS SHARE ONE CLUSTER ----------
     // Every job reserves a share of your GPUs. Whatever nobody reserved serves rental/API traffic.
     function getTrainShare() { return clamp((100 - state.computeSplit) / 100, 0.15, 1.0); }
-    function runSizeLabel(pct) { return pct >= 100 ? '100% of GPUs · no serving income' : `${pct}% of GPUs`; }
+    function runSizeLabel(pct) {
+      if (pct >= 100) return '100% · no serving income';
+      const leftover = 1 - pct / 100 - (state.jobs || []).reduce((a, j) => a + j.share, 0) - (state.experiments || []).reduce((a, e) => a + e.share, 0);
+      return leftover < getServingNeedShare() ? `${pct}% · customers underserved` : `${pct}% of GPUs`;
+    }
     function getPoolUsage() {
       const train = state.training ? (state.training.share || getTrainShare()) : 0;
       const jobs = (state.jobs || []).reduce((sum, j) => sum + j.share, 0);
@@ -1340,6 +1345,24 @@
     }
     function getServingShare() { return getPoolUsage().free; }
     function poolFits(share) { return getPoolUsage().used + share <= 1.0001; }
+    // Serving demand: customers need GPUs to run your model, and smarter (bigger) models need more.
+    // Below the need, some customers go unserved and you lose income; with nothing serving, you earn nothing.
+    function getServingNeedTF() {
+      const perIQ = state.stage === 1 ? 0.5 : (state.stage === 2 ? 60 : 6000);
+      return Math.max(1, Math.max(10, state.bestIQ) * perIQ);
+    }
+    function getServingNeedShare() {
+      return clamp(getServingNeedTF() / Math.max(1, getComputeStats().effectiveTF), 0, 1);
+    }
+    function getDemandMet(servingShare) {
+      const servingTF = getComputeStats().effectiveTF * Math.max(0, servingShare);
+      if (servingTF <= 0) return 0;
+      return clamp(servingTF / getServingNeedTF(), 0, 1);
+    }
+    function getDemandFactor(servingShare) {
+      const met = getDemandMet(servingShare);
+      return met >= 1 ? 1 : Math.pow(met, 0.7);
+    }
     function pctTxt(share) { return `${Math.round(share * 100)}%`; }
     function fmtDur(sec) {
       sec = Math.max(0, Math.round(sec));
@@ -4686,6 +4709,13 @@
       const txt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = pctTxt(v); };
       set('pool-seg-train', u.train); set('pool-seg-jobs', u.jobs); set('pool-seg-exps', u.exps); set('pool-seg-free', u.free);
       txt('pool-lbl-train', u.train); txt('pool-lbl-jobs', u.jobs); txt('pool-lbl-exps', u.exps); txt('pool-lbl-free', u.free);
+      const needEl = document.getElementById('pool-need');
+      if (needEl) {
+        const need = getServingNeedShare(), met = getDemandMet(u.free);
+        const color = u.free <= 0 ? 'var(--error)' : (met < 1 ? 'var(--warning)' : 'var(--success)');
+        const msg = u.free <= 0 ? 'no GPUs serving: no income' : (met < 1 ? `only ${Math.round(met * 100)}% of customers served` : 'all customers served');
+        needEl.innerHTML = `Model needs <strong class="font-mono" style="color:${color};">${pctTxt(need)}</strong> <span style="color:${color};">· ${msg}</span>`;
+      }
       const word = document.getElementById('pool-serving-word');
       if (word) word.textContent = state.stage === 1 ? 'GPU rental' : 'API traffic';
       const sum = document.getElementById('pool-summary');
