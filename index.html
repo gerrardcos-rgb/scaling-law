@@ -408,6 +408,10 @@
               <input id="inp-model-name" type="text" maxlength="24"
                      class="mt-0.5 w-full rounded-md px-2 py-1 text-xs font-bold font-mono bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
             </label>
+            <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] cursor-pointer" title="Skips the launch screen and releases quietly. You still see the reveal when you climb the Arena.">
+              <input id="chk-auto-release" type="checkbox" class="accent-[var(--primary)]" />
+              Auto-release quietly (skip launch day unless you climb the Arena)
+            </label>
 
             <div class="space-y-1 pt-0.5">
               <div class="flex items-center justify-between gap-2">
@@ -477,6 +481,9 @@
   </div>
 
   <!-- MODAL OVERLAY -->
+  <!-- INBOX: calls, readouts and meetings wait here instead of stopping the game -->
+  <div id="inbox-stack" class="hidden fixed bottom-3 right-3 z-40 w-72 space-y-1.5"></div>
+
   <div id="modal-backdrop" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4"
        style="background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(4px);">
     <div id="modal-card" class="panel max-w-xl w-full p-5 space-y-3.5 pop-in shadow-2xl max-h-[90vh] overflow-y-auto scroll-thin">
@@ -674,7 +681,7 @@
       // Stage 1 (2-Hour Bedroom Arc — 6 milestones)
       { id: 'batchnorm', stage: 1, name: 'BatchNorm & Residual Blocks (2016)', desc: 'Deeper nets without vanishing gradients (+25% IQ, +6% Run Stability).', rpCost: 150, cashCost: 2400, iqMult: 1.25, stabBonus: 0.06, tokensB: 2 },
       { id: 'mixed_prec', stage: 1, name: 'FP16 Mixed Precision & AdamW', desc: 'Halves VRAM footprint (+35% effective compute & +8% Run Stability).', rpCost: 680, cashCost: 14000, req: 'batchnorm', effMult: 1.35, stabBonus: 0.08 },
-      { id: 'transformers', stage: 1, name: "Sergei's Transformer Paper (2017)", desc: 'Self-attention replaces RNNs (×2.2 IQ scaling, unlocks LLMs).', rpCost: 1150, cashCost: 0, requiresEvent: 'sergei_paper', iqMult: 2.2, tokensB: 20 },
+      { id: 'transformers', stage: 1, name: "Sergei's Transformer Paper (2017)", desc: 'Self-attention replaces RNNs (×2.2 IQ scaling, unlocks LLMs).', rpCost: 600, cashCost: 0, requiresEvent: 'sergei_paper', iqMult: 2.2, tokensB: 20 },
       { id: 'bpe_token', stage: 1, name: 'Subword BPE & Multi-Head Tuning', desc: 'Cleaner text tokenization (+28% IQ, +20% RP, +40B corpus).', rpCost: 2100, cashCost: 52000, req: 'transformers', iqMult: 1.28, rpMult: 1.20, tokensB: 40 },
       { id: 'scaling_laws', stage: 1, name: 'Kaplan Empirical Scaling Laws (2020)', desc: 'Power-law loss predictability (+42% Model IQ, +25% RP).', rpCost: 3600, cashCost: 140000, req: 'bpe_token', iqMult: 1.42, rpMult: 1.25, tokensB: 180 },
       { id: 'chat_wrapper', stage: 1, name: 'Streaming Token API & Fine-Tuning', desc: 'Unlocks per-1M-token billing (×1.65 Stage 1 API revenue).', rpCost: 4800, cashCost: 240000, req: 'scaling_laws', revMult: 1.65 },
@@ -856,6 +863,8 @@
         flagshipName: 'StarterNet-0',
         arenaHistory: [],
         rivalModels: null, // created lazily by ensureRivalModels()
+        arenaStageStart: null, // when this stage's Arena clock started
+        autoRelease: false,    // skip launch day unless you climb the Arena
         keynoteSurge: 0,
 
         hqBubble: null,
@@ -1356,7 +1365,7 @@
     // Serving demand: customers need GPUs to run your model, and smarter (bigger) models need more.
     // Below the need, some customers go unserved and you lose income; with nothing serving, you earn nothing.
     function getServingNeedTF() {
-      const perIQ = state.stage === 1 ? 0.5 : (state.stage === 2 ? 60 : 6000);
+      const perIQ = state.stage === 1 ? 0.2 : (state.stage === 2 ? 60 : 6000);
       return Math.max(1, Math.max(10, state.bestIQ) * perIQ);
     }
     function getServingNeedShare() {
@@ -1758,9 +1767,14 @@
       for (const j of [...state.jobs]) {
         j.progress += j.share * effTF * (j.speed || 1) * dt;
         if (j.progress >= j.work) { completeContract(j); changed = true; continue; }
-        if (j.twistAt && !j.twistDone && j.progress / j.work >= j.twistAt && !isModalOpen()) {
+        if (j.twistAt && !j.twistDone && j.progress / j.work >= j.twistAt) {
           j.twistDone = true;
-          if (state.twistCooldown <= 0) { state.twistCooldown = 90; openContractTwist(j); changed = true; }
+          if (state.twistCooldown <= 0) {
+            state.twistCooldown = 90;
+            queueInbox({ kind: 'Client call', title: j.client, note: j.job, color: 'var(--warning)', ttl: 45,
+              valid: () => state.jobs.includes(j), open: () => openContractTwist(j),
+              onExpire: () => addLog(`You missed a call from ${j.client}. They carried on with the original plan.`, 'info') });
+          }
         }
       }
       for (const o of [...state.contractOffers]) {
@@ -1807,12 +1821,75 @@
     }
     function isExperimentRunning(id) { return state.experiments.some(e => e.techId === id); }
 
+    // ---------- INBOX: NON-URGENT DECISIONS WAIT WITH A TIMER ----------
+    // Items hold live callbacks, so they aren't saved: anything waiting when you reload is simply skipped.
+    let inbox = [];
+    let inboxSeq = 0;
+    function queueInbox(item) {
+      item.id = ++inboxSeq;
+      item.left = item.ttl;
+      inbox.push(item);
+      Sound.orb();
+      renderInbox(true);
+    }
+    function openInboxItem(id) {
+      const it = inbox.find(x => x.id === id);
+      if (!it || isModalOpen()) return;
+      inbox = inbox.filter(x => x !== it);
+      renderInbox(true);
+      if (it.valid && !it.valid()) return;
+      it.open();
+    }
+    function tickInbox(dt) {
+      if (!inbox.length) return;
+      let changed = false;
+      for (const it of [...inbox]) {
+        it.left -= dt;
+        const stillValid = !it.valid || it.valid();
+        if (it.left <= 0 || !stillValid) {
+          inbox = inbox.filter(x => x !== it);
+          changed = true;
+          if (stillValid && it.onExpire) it.onExpire();
+        }
+      }
+      renderInbox(changed);
+    }
+    function renderInbox(rebuild) {
+      const el = document.getElementById('inbox-stack');
+      if (!el) return;
+      el.classList.toggle('hidden', inbox.length === 0);
+      if (rebuild) {
+        el.innerHTML = inbox.map(it => `
+          <div class="panel p-2 shadow-lg feed-in" style="border-color:${it.color || 'var(--primary)'};">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-[10px] font-bold uppercase tracking-wider" style="color:${it.color || 'var(--primary)'};">${it.kind}</div>
+                <div class="text-xs font-semibold truncate">${it.title}</div>
+                ${it.note ? `<div class="text-[11px] text-[var(--muted-foreground)] truncate">${it.note}</div>` : ''}
+              </div>
+              <button class="btn btn-primary shrink-0 text-xs" onclick="openInboxItem(${it.id})">Open</button>
+            </div>
+            <div class="progress-track mt-1.5" style="height:3px;"><div id="inbox-bar-${it.id}" class="progress-fill" style="width:100%; background:${it.color || 'var(--primary)'};"></div></div>
+          </div>`).join('');
+      }
+      for (const it of inbox) {
+        const bar = document.getElementById(`inbox-bar-${it.id}`);
+        if (bar) bar.style.width = `${clamp(it.left / it.ttl * 100, 0, 100)}%`;
+      }
+    }
+
     function tickExperiments(dt) {
       const effTF = Math.max(1, getComputeStats().effectiveTF);
       for (const e of [...state.experiments]) {
         e.progress += e.share * effTF * dt;
         if (e.progress >= e.work) { finishExperiment(e); continue; }
-        if (e.success !== undefined && !e.readout && e.progress >= e.work * 0.5 && !isModalOpen() && !state.gameOver) openExperimentReadout(e);
+        if (e.success !== undefined && !e.readout && !e.readoutQueued && e.progress >= e.work * 0.5 && !state.gameOver) {
+          e.readoutQueued = true;
+          const tname = (RESEARCH_TECHS.find(t => t.id === e.techId) || {}).name || 'Experiment';
+          queueInbox({ kind: 'Experiment readout', title: tname, note: 'Early results are in', color: 'var(--chart-2)', ttl: 60,
+            valid: () => state.experiments.includes(e), open: () => openExperimentReadout(e),
+            onExpire: () => { e.readout = true; addLog(`Nobody checked the ${tname} readout, so the team pushed on.`, 'info'); } });
+        }
       }
     }
 
@@ -2490,7 +2567,7 @@
       const rows = RIVAL_MODEL_SPECS.map((spec, i) => {
         const m = state.rivalModels[i];
         const iq = Math.round(m.iq);
-        return { isPlayer: false, lab: spec.lab, model: m.name, iq, elo: iqToElo(iq), color: spec.color };
+        return { isPlayer: false, lab: spec.lab, model: m.name, iq, elo: iqToElo(iq), color: spec.color, style: spec.style || '', blurb: spec.blurb || '' };
       });
       const pName = overridePlayer ? overridePlayer.name : (state.flagshipName || 'StarterNet-0');
       const pIQ = overridePlayer ? overridePlayer.iq : state.bestIQ;
@@ -2575,6 +2652,13 @@
       const suggestedName = cleanName(tr.name, 24) || suggestModelName();
 
       pendingLaunchCtx = { tr, prevBestIQ, finalIQ, gainPct, isWrapperFlop, isBreakthrough, suiteName, scores, avgDisplay, avgNorm, suggestedName };
+      if (state.autoRelease && state.modelsShipped > 0) {
+        const ctx = pendingLaunchCtx;
+        pendingLaunchCtx = null;
+        ctx.auto = true;
+        applyModelLaunch(ctx, suggestedName, 'quiet', null);
+        return;
+      }
       openLaunchDayModal(pendingLaunchCtx);
     }
 
@@ -2778,17 +2862,29 @@
     }
 
     // ---------- RIVAL MODEL RELEASES (THE ARENA MOVES ON ITS OWN) ----------
+    // Five big rivals, each with a style that changes the game when they launch, plus smaller labs to climb past.
     const RIVAL_MODEL_SPECS = [
-      { id: 'apex', lab: 'ApexAI', base: 'Apex', mult: 1.06, color: '#f97316' },
-      { id: 'titanx', lab: 'TitanX', base: 'Colossus', mult: 1.02, color: '#ef4444' },
-      { id: 'deepvertex', lab: 'DeepVertex', base: 'Vertex', mult: 0.96, color: '#22c55e' },
-      { id: 'jademind', lab: 'JadeMind', base: 'Jade', mult: 0.91, color: '#eab308' },
-      { id: 'aegis', lab: 'Aegis Labs', base: 'Aegis', mult: 0.87, color: '#38bdf8' }
+      { id: 'apex', lab: 'ApexAI', base: 'Apex', mult: 1.06, color: '#f97316', style: 'Hype machine', blurb: 'Ships fast and loud. Small upgrades, constant headlines.', interval: 0.7, jump: 0.97 },
+      { id: 'titanx', lab: 'TitanX', base: 'Colossus', mult: 1.10, color: '#ef4444', style: 'Brute force', blurb: 'Rare, giant launches. Buys up GPUs when they train (prices spike).', interval: 1.45, jump: 1.06 },
+      { id: 'deepvertex', lab: 'DeepVertex', base: 'Vertex', mult: 1.0, color: '#22c55e', style: 'Science lab', blurb: 'Publishes everything. Each launch gives you free RP from their paper.', interval: 1.1, jump: 1.0 },
+      { id: 'jademind', lab: 'JadeMind', base: 'Jade', mult: 0.93, color: '#eab308', style: 'Open source', blurb: 'Gives weights away. If they beat your model, your serving income dips for a minute.', interval: 0.9, jump: 1.0 },
+      { id: 'aegis', lab: 'Aegis Labs', base: 'Aegis', mult: 0.88, color: '#38bdf8', style: 'Safety first', blurb: 'Slow and careful. Lobbies for rules: low-safety labs lose board confidence.', interval: 1.25, jump: 1.0 },
+      { id: 'collective', lab: 'Llama Collective', base: 'Herd', mult: 0.78, color: '#a78bfa', minor: true, interval: 1.0, jump: 1.0 },
+      { id: 'uni', lab: 'Uni Lab', base: 'Scholar', mult: 0.66, color: '#94a3b8', minor: true, interval: 1.2, jump: 1.0 },
+      { id: 'garage', lab: 'Garage Labs', base: 'Spark', mult: 0.55, color: '#f472b6', minor: true, interval: 1.0, jump: 1.0 },
+      { id: 'stealth', lab: 'Stealth Startup', base: 'Ghost', mult: 0.45, color: '#64748b', minor: true, interval: 1.3, jump: 1.0 }
     ];
+    // The Arena frontier moves on its own clock each stage. Strong players climb to #1 near the end of a stage.
+    function getArenaFrontier() {
+      if (state.arenaStageStart === null || state.arenaStageStart === undefined) state.arenaStageStart = state.simTime || 0;
+      const t = Math.max(0, (state.simTime || 0) - state.arenaStageStart);
+      const cfg = state.stage === 1 ? { base: 24, dbl: 540, cap: 270 } : (state.stage === 2 ? { base: 320, dbl: 1500, cap: 9000 } : { base: 3200, dbl: 1800, cap: 1e6 });
+      return Math.max(state.industrySotaIQ || 10, Math.min(cfg.cap, cfg.base * Math.pow(2, t / cfg.dbl)));
+    }
 
-    function rivalLaunchInterval() {
+    function rivalLaunchInterval(spec) {
       const stageMult = state.stage === 1 ? 1.0 : (state.stage === 2 ? 1.25 : 1.45);
-      return (240 + Math.random() * 180) * stageMult;
+      return (240 + Math.random() * 180) * stageMult * ((spec && spec.interval) || 1);
     }
 
     function rivalNextName(spec, m) {
@@ -2798,18 +2894,18 @@
 
     // Lazily create rival models (also covers older saves) and lift any that fell far behind SOTA.
     function ensureRivalModels() {
-      const sota = Math.max(12, state.industrySotaIQ);
+      const sota = getArenaFrontier();
       if (!Array.isArray(state.rivalModels) || state.rivalModels.length !== RIVAL_MODEL_SPECS.length) {
         state.rivalModels = RIVAL_MODEL_SPECS.map((s, i) => ({
           id: s.id, version: 1, name: `${s.base}-1`, iq: Math.round(sota * s.mult),
-          nextIn: 100 + i * 60 + Math.random() * 60, rumored: false
+          nextIn: (100 + i * 45 + Math.random() * 60) * (s.interval || 1), rumored: false
         }));
       }
       state.rivalModels.forEach((m, i) => {
         const spec = RIVAL_MODEL_SPECS[i];
-        if (!(m.iq >= sota * 0.6)) m.iq = Math.round(sota * spec.mult);
+        if (!(m.iq >= sota * spec.mult * 0.55)) m.iq = Math.round(sota * spec.mult);
         if (!m.name) m.name = `${spec.base}-${m.version || 1}`;
-        if (!(m.nextIn > -1)) m.nextIn = rivalLaunchInterval();
+        if (!(m.nextIn > -1)) m.nextIn = rivalLaunchInterval(spec);
       });
     }
 
@@ -2820,12 +2916,13 @@
 
     function rivalLaunch(m, spec) {
       const before = playerArenaRank();
-      const sota = Math.max(12, state.industrySotaIQ);
+      const sota = getArenaFrontier();
       m.name = rivalNextName(spec, m);
       m.version = (m.version || 1) + 1;
-      m.iq = Math.round(Math.max(m.iq * 1.02, sota * (spec.mult - 0.05 + Math.random() * 0.14)));
-      m.nextIn = rivalLaunchInterval();
+      m.iq = Math.round(Math.max(m.iq * 1.02, sota * (spec.mult - 0.05 + Math.random() * 0.10) * (spec.jump || 1)));
+      m.nextIn = rivalLaunchInterval(spec);
       m.rumored = false;
+      applyRivalStyle(spec, m);
       const arena = getFrontierArenaLeaderboard();
       const theirs = arena.find(r => r.lab === spec.lab);
       const after = arena.find(r => r.isPlayer).rank;
@@ -2836,8 +2933,31 @@
         addLog(`DETHRONED: ${spec.lab} launched ${m.name} and took #1 on Frontier Arena. ${state.flagshipName || 'Your model'} drops to #${after} (-6% Hype). Ship something better!`, 'warn');
       } else if (theirs && theirs.rank === 1) {
         addLog(`${spec.lab} launched ${m.name}: new #1 on Frontier Arena (${theirs.elo} ELO). You are #${after}.`, 'warn');
-      } else {
+      } else if (after > before) {
+        addLog(`${spec.lab} launched ${m.name} and passed you on the Arena. You drop to #${after}.`, 'warn');
+      } else if (!spec.minor) {
         addLog(`${spec.lab} launched ${m.name} (#${theirs ? theirs.rank : '?'} on Arena · ${theirs ? theirs.elo : '?'} ELO). You are #${after}.`, 'info');
+      }
+    }
+
+    // What each rival's style does to you when they launch
+    function applyRivalStyle(spec, m) {
+      if (spec.minor) return;
+      if (spec.id === 'titanx' && !state.activeShock) {
+        state.activeShock = { id: 'titanx_buyout', name: 'TitanX GPU Buyout', msg: 'TitanX bought up the GPU supply: hardware +20% for 45s', remaining: 45, hwPriceMult: 1.2 };
+        addLog(`TitanX trained ${m.name} on a mountain of GPUs. Hardware prices +20% for 45s.`, 'warn');
+      } else if (spec.id === 'deepvertex') {
+        const rp = Math.max(20, Math.round(Math.pow(m.iq, 0.8) * (state.stage === 1 ? 1.2 : 2.0)));
+        state.rp += rp;
+        addLog(`DeepVertex published the ${m.name} paper. Your team read it: +${fmtNum(rp)} RP.`, 'good');
+      } else if (spec.id === 'jademind' && m.iq > state.bestIQ && !state.activeShock) {
+        state.activeShock = { id: 'jade_open', name: 'JadeMind Open Weights', msg: `${m.name} is free and better than yours: serving income -15% for 60s`, remaining: 60, revMult: 0.85 };
+        addLog(`JadeMind open-sourced ${m.name}, and it beats your model. Customers are trying it: serving income -15% for 60s.`, 'warn');
+      } else if (spec.id === 'aegis' && state.stage >= 2 && state.safety < 60) {
+        state.boardConfidence = clamp(state.boardConfidence - 4, 0, 100);
+        addLog(`Aegis Labs launched ${m.name} and called for safety rules. Your board is nervous about your ${Math.round(state.safety)}% safety (-4% Board).`, 'warn');
+      } else if (spec.id === 'apex') {
+        state.hype = Math.max(0, (state.hype || 0) - 3);
       }
     }
 
@@ -2849,7 +2969,7 @@
         m.nextIn -= dt;
         if (!m.rumored && m.nextIn <= 40) {
           m.rumored = true;
-          addLog(`RUMOR: ${spec.lab} is about to drop ${rivalNextName(spec, m)} (~40s). Launch first, or beat it.`, 'info');
+          if (!spec.minor) addLog(`RUMOR: ${spec.lab} (${spec.style}) is about to drop ${rivalNextName(spec, m)} (~40s). Launch first, or beat it.`, 'info');
         }
         if (m.nextIn <= 0) rivalLaunch(m, spec);
       });
@@ -2885,7 +3005,17 @@
       if (state.stage >= 2 && state.safety < 55) reasons.push('Safety < 55%');
       if ((ctx.tr.har || 30) !== 30) reasons.push(`Harness focus ${ctx.tr.har > 30 ? '+' : ''}${Math.round(((ctx.tr.har || 30) - 30) * 0.4)}%`);
       if (state.staff.tomas) reasons.push('Tomas K. on stage +6%');
+      const nowRank = playerArenaRank();
+      const projArena = getFrontierArenaLeaderboard({ name: ctx.suggestedName, iq: Math.max(state.bestIQ, ctx.finalIQ) });
+      const projRank = (projArena.find(x => x.isPlayer) || {}).rank || nowRank;
       const customHTML = `
+        <div class="grid grid-cols-4 gap-1.5">
+          ${ctx.scores.map(sc => `<div class="subpanel p-1.5 text-center"><div class="text-[10px] text-[var(--muted-foreground)] truncate">${sc.label}</div><div class="text-sm font-bold font-mono">${sc.val}</div></div>`).join('')}
+        </div>
+        <div class="subpanel px-3 py-2 text-xs flex items-center justify-between gap-2">
+          <span class="text-[var(--muted-foreground)] font-semibold uppercase tracking-wider">Expected Arena rank</span>
+          <span class="font-mono font-bold" style="color:${projRank < nowRank ? 'var(--success)' : 'var(--muted-foreground)'};">#${nowRank} → #${projRank}${projRank < nowRank ? ` (climb ${nowRank - projRank})` : ''}</span>
+        </div>
         <div class="subpanel p-3 space-y-2">
           <div class="flex items-center justify-between gap-2 text-xs">
             <span class="text-[var(--muted-foreground)] font-semibold uppercase tracking-wider">Name Your Release</span>
@@ -3055,6 +3185,9 @@
     }
 
     function applyModelLaunch(ctx, modelName, play, keynoteOutcome) {
+      const prevArena = getFrontierArenaLeaderboard();
+      const prevRank = (prevArena.find(x => x.isPlayer) || {}).rank || prevArena.length;
+      const prevIQ = state.bestIQ;
       state.bestIQ = Math.max(state.bestIQ, ctx.finalIQ);
       state.flagshipName = modelName;
       // This release becomes the model that does your client work
@@ -3173,12 +3306,23 @@
       state.arenaHistory.unshift({ name: modelName, iq: ctx.finalIQ, elo: iqToElo(ctx.finalIQ), rank, play });
       if (state.arenaHistory.length > 8) state.arenaHistory.pop();
 
-      showLaunchReview({ ctx, modelName, play, keynoteOutcome, isDisaster, scandal, rank, arena, playerEntry, headline, headlineCol, reaction });
+      const passed = arena.filter(x => !x.isPlayer && x.iq < state.bestIQ && x.iq >= prevIQ).map(x => x.model);
+      if (rank < prevRank) {
+        spawnOrb(`ARENA #${prevRank} → #${rank}`, '#38bdf8', 0.5, 0.36);
+        addLog(`Arena climb: #${prevRank} → #${rank}${passed.length ? ` (passed ${passed.join(', ')})` : ''}.`, 'good');
+      }
+      showLaunchReview({ ctx, modelName, play, keynoteOutcome, isDisaster, scandal, rank, prevRank, passed, arena, playerEntry, headline, headlineCol, reaction });
     }
 
     // Launch review plays out: sign-up counter, critic cards, reaction feed, then the Arena from #6 up to you.
     function showLaunchReview(p) {
       const { ctx, modelName, rank, arena } = p;
+      // Auto-release: only stop the game when you actually climbed the Arena
+      if (ctx.auto && !(p.prevRank && rank < p.prevRank) && !p.scandal) {
+        addLog(`${modelName} released quietly (auto): IQ ${fmtNum(ctx.finalIQ)}, #${rank} on the Arena.`, 'info');
+        renderAll();
+        return;
+      }
       const isCrown = rank === 1 && !p.isDisaster && !ctx.isWrapperFlop;
       const feed = getLaunchFeed(p);
       const signups = getLaunchSignups(p);
@@ -3188,6 +3332,7 @@
 
       const customHTML = `
         <div class="subpanel p-2.5 text-xs font-semibold" style="color:${p.headlineCol}; border-color:${p.headlineCol};">${p.headline}</div>
+        ${p.prevRank && p.rank < p.prevRank ? `<div class="subpanel p-2.5 text-sm font-bold" style="color:var(--info); border-color:var(--info);">Arena climb: #${p.prevRank} → #${p.rank}${p.passed && p.passed.length ? `<span class="text-xs font-normal text-[var(--muted-foreground)]"> · passed ${p.passed.slice(0, 4).join(', ')}${p.passed.length > 4 ? '…' : ''}</span>` : ''}</div>` : (p.prevRank && p.rank === p.prevRank && p.rank > 1 ? `<div class="subpanel p-2 text-xs text-[var(--muted-foreground)]">Still #${p.rank} on the Arena. Next up: ${(p.arena[p.rank - 2] || {}).model || '?'} (${(p.arena[p.rank - 2] || {}).lab || ''}).</div>` : '')}
         <div class="subpanel px-3 py-2 flex items-center justify-between gap-2">
           <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">${state.stage === 1 ? 'GitHub Stars (24h)' : 'API Sign-ups (24h)'}</span>
           <span id="lr-counter" class="text-xl font-black font-mono tabular">0</span>
@@ -3286,11 +3431,11 @@
 
       const seq = seqStart();
       for (let i = 1; i <= 24; i++) seqAt(seq, i * 70, () => setCounter(signups * (1 - Math.pow(1 - i / 24, 3))));
-      ctx.scores.forEach((_, idx) => seqAt(seq, 200 + idx * 220, () => { showCard(idx); Sound.orb(); }));
-      feed.forEach((_, i) => seqAt(seq, 1100 + i * 480, addPost));
-      const arenaStart = 1300 + feed.length * 480;
-      arena.forEach((_, i) => seqAt(seq, arenaStart + i * 300, () => showRow(false)));
-      seqAt(seq, arenaStart + arena.length * 300 + 250, finish);
+      ctx.scores.forEach((_, idx) => seqAt(seq, 150 + idx * 140, () => { showCard(idx); Sound.orb(); }));
+      feed.forEach((_, i) => seqAt(seq, 700 + i * 280, addPost));
+      const arenaStart = 900 + feed.length * 280;
+      arena.forEach((_, i) => seqAt(seq, arenaStart + i * 130, () => showRow(false)));
+      seqAt(seq, arenaStart + arena.length * 130 + 200, finish);
     }
 
     function raiseEmergencyVC() {
@@ -3378,6 +3523,7 @@
       state.flashpoint = null;
       state.activeShock = null;
       state.training = null;
+      state.arenaStageStart = state.simTime || 0;
 
       if (state.stage === 1) {
         state.stage = 2;
@@ -3445,14 +3591,14 @@
       if (state.paused || state.gameOver) return;
       const yr = Math.floor(state.year);
 
-      // Mandatory Stage 1 Inciting Event: Sergei's Transformer Paper (~28 min or 980 RP)
-      if (state.stage === 1 && !state.firedEvents.sergei_paper && (state.simTime > 1680 || state.rp >= 980)) {
+      // Mandatory Stage 1 inciting event: Sergei's Transformer paper lands within ~5 minutes, so there's always a big model to aim for
+      if (state.stage === 1 && !state.firedEvents.sergei_paper && (state.simTime > 300 || state.rp >= 450 || (state.modelsShipped >= 1 && state.techs.batchnorm))) {
         triggerEvent({
           id: 'sergei_paper',
           kicker: `ARXIV PREPRINT · ${Math.max(2017, yr)}`,
           title: 'Sergei Published "Attention Is All You Need"!',
           body: 'Late at night you download a revolutionary Transformer preprint from Sergei\'s group. Self-attention scales cleanly on GPUs! Head to Research to unlock LLMs.',
-          meta: ['Unlocked Research: Sergei\'s Transformer Paper (1,150 RP)', 'Enables Transformer LLMs & ×2.2 Intelligence Scaling'],
+          meta: ['Unlocked Research: Sergei\'s Transformer Paper (600 RP)', 'Enables Transformer LLMs & ×2.2 Intelligence Scaling'],
           actions: [{ label: 'Go to Research Tab', style: 'btn-primary', fn: () => { state.activeTab = 'research'; closeModal(); renderAll(); } }]
         });
         return;
@@ -3744,6 +3890,7 @@
     }
 
     function resetUIAfterNewRun() {
+      inbox = []; renderInbox(true);
       orbs = [];
       pendingLaunchCtx = null;
       globeRot = { lon: -40, lat: 24, dragging: false, lastX: 0, lastY: 0, autoSpin: true };
@@ -4192,6 +4339,7 @@
       // Client contracts & research experiments run on their reserved share of the GPU pool
       tickContracts(dt);
       tickExperiments(dt);
+      tickInbox(dt);
       tickStarterGoals();
 
       // Active Training Run — Pure Engineering Stability (NO reflex Loss Spike whack-a-mole!)
@@ -4207,9 +4355,11 @@
         }
 
         // Checkpoint reviews: compare the loss curve to the forecast, then continue, extend, ship or scrap
-        if (tr.checkpoints && tr.checkpointIdx < tr.checkpoints.length && pct >= tr.checkpoints[tr.checkpointIdx] && !isModalOpen()) {
+        if (tr.checkpoints && tr.checkpointIdx < tr.checkpoints.length && pct >= tr.checkpoints[tr.checkpointIdx]) {
           tr.checkpointIdx += 1;
-          openCheckpointReview();
+          queueInbox({ kind: 'Checkpoint review', title: tr.name || 'Training run', note: `${Math.round(pct * 100)}% trained: loss curve vs forecast`, color: 'var(--primary)', ttl: 40,
+            valid: () => state.training === tr, open: () => openCheckpointReview(),
+            onExpire: () => addLog(`Checkpoint skipped: ${tr.name || 'the run'} carries on as planned.`, 'info') });
         }
 
         // Engineering stability check at 55%: a failure is now a Loss Spike you respond to
@@ -4263,9 +4413,11 @@
 
         // Quarterly board meeting: where you stand, what's moving the board, and one agenda call
         state.boardMeetingTimer -= dt;
-        if (state.boardMeetingTimer <= 0 && !isModalOpen()) {
+        if (state.boardMeetingTimer <= 0) {
           state.boardMeetingTimer = 420;
-          openBoardMeeting();
+          queueInbox({ kind: 'Board meeting', title: 'Quarterly board meeting', note: 'Skipping it costs 3% board confidence', color: 'var(--error)', ttl: 90,
+            valid: () => state.stage >= 2, open: () => openBoardMeeting(),
+            onExpire: () => { state.boardConfidence = clamp(state.boardConfidence - 3, 0, 100); addLog('You skipped the board meeting (-3% Board).', 'warn'); } });
         }
         tickLegendDraft(dt);
 
@@ -4721,7 +4873,7 @@
 
       document.getElementById('hud-flops').textContent = fmtFlops(cs.effectiveTF);
       document.getElementById('hud-power-mini').textContent = state.stage < 3
-        ? `${cs.powerUsedKW.toFixed(1)}/${cs.powerCapKW.toFixed(0)}kW`
+        ? `${cs.powerUsedKW.toFixed(1)}/${cs.powerCapKW.toFixed(cs.powerCapKW < 100 ? 1 : 0)}kW`
         : `${cs.totalPlayerGW.toFixed(1)}GW`;
 
       const curTier = getIntelligenceTier(state.bestIQ);
@@ -5238,7 +5390,7 @@
               <div class="progress-track mt-0.5"><div id="live-hw-space-bar" class="progress-fill" style="width:${clamp(spaceUsed / Math.max(1, spaceCap) * 100, 0, 100)}%; background:${spaceUsed >= spaceCap ? 'var(--error)' : 'var(--primary)'};"></div></div>
             </div>
             <div>
-              <div class="flex justify-between"><span class="font-semibold">Power &amp; cooling</span><span id="live-hw-pwr" class="font-mono tabular">${cs.powerUsedKW.toFixed(1)}/${cs.powerCapKW.toFixed(0)} kW</span></div>
+              <div class="flex justify-between"><span class="font-semibold">Power &amp; cooling</span><span id="live-hw-pwr" class="font-mono tabular">${cs.powerUsedKW.toFixed(1)}/${cs.powerCapKW.toFixed(cs.powerCapKW < 100 ? 1 : 0)} kW</span></div>
               <div class="progress-track mt-0.5"><div id="live-hw-pwr-bar" class="progress-fill" style="width:${clamp(hw.load * 100, 0, 100)}%; background:${hw.color};"></div></div>
             </div>
             <div id="live-hw-hint" class="leading-snug" style="color:${hw.color};">${hw.hint}</div>
@@ -5303,13 +5455,14 @@
                 </div>
                 <div class="space-y-0.5">
                   ${arena.map(r => `
-                    <div class="flex items-center justify-between text-xs px-1.5 py-0.5 rounded ${r.isPlayer ? 'font-bold' : ''}"
+                    <div class="flex items-center justify-between text-xs px-1.5 py-0.5 rounded ${r.isPlayer ? 'font-bold' : ''}" title="${r.blurb || ''}"
                          style="background:${r.isPlayer ? 'var(--secondary)' : 'transparent'};">
                       <div class="flex items-center gap-1.5 min-w-0">
                         <span class="font-mono w-4 text-[var(--muted-foreground)]">#${r.rank}</span>
                         <span class="w-2 h-2 rounded-full shrink-0" style="background:${r.color};"></span>
                         <span class="truncate">${r.model}</span>
                         <span class="text-[11px] text-[var(--muted-foreground)] truncate">(${r.lab})</span>
+                        ${r.style ? `<span class="text-[10px] px-1 rounded shrink-0" style="background:var(--secondary); color:${r.color};">${r.style}</span>` : ''}
                       </div>
                       <span class="font-mono tabular shrink-0">${r.elo}</span>
                     </div>
@@ -5555,7 +5708,7 @@
       const activeBrand = getActiveBrand();
 
       if (state.activeTab === 'hardware') {
-        const pEl = document.getElementById('live-hw-pwr'); if (pEl) pEl.textContent = `${cs.powerUsedKW.toFixed(1)}/${cs.powerCapKW.toFixed(0)} kW`;
+        const pEl = document.getElementById('live-hw-pwr'); if (pEl) pEl.textContent = `${cs.powerUsedKW.toFixed(1)}/${cs.powerCapKW.toFixed(cs.powerCapKW < 100 ? 1 : 0)} kW`;
         const hwH = getHardwareHealth(cs);
         const pBar = document.getElementById('live-hw-pwr-bar'); if (pBar) { pBar.style.width = `${clamp(hwH.load * 100, 0, 100)}%`; pBar.style.background = hwH.color; }
         const hEl = document.getElementById('live-hw-hint'); if (hEl) { hEl.textContent = hwH.hint; hEl.style.color = hwH.color; }
@@ -5664,7 +5817,10 @@
       if (r) { globeRot.lon = r.lon; globeRot.lat = clamp(r.lat * 0.5, -35, 35); globeRot.autoSpin = false; }
       renderTab();
     }
-    function renderAll() { renderHUD(); renderTab(); renderLogs(); }
+    function renderAll() {
+      renderHUD(); renderTab(); renderLogs();
+      const ar = document.getElementById('chk-auto-release'); if (ar) ar.checked = !!state.autoRelease;
+    }
 
     // ---------- EVENT BINDINGS ----------
     function triggerStepBatch(xNorm = null, yNorm = null) {
@@ -5726,6 +5882,7 @@
     document.getElementById('sel-gtm').addEventListener('change', (e) => { state.gtmChannel = e.target.value; renderAll(); });
     document.getElementById('sel-model-type').addEventListener('change', renderHUD);
     document.getElementById('inp-model-name').addEventListener('input', () => { modelNameTouched = true; });
+    document.getElementById('chk-auto-release').addEventListener('change', (e) => { state.autoRelease = !!e.target.checked; });
     document.getElementById('lab-name').addEventListener('click', () => { if (!isModalOpen() && !state.gameOver) openLabNameModal('rename'); });
     document.getElementById('sel-dataset').addEventListener('change', renderHUD);
     document.getElementById('sel-corpus').addEventListener('change', (e) => { state.corpusStrategy = e.target.value; renderHUD(); });
