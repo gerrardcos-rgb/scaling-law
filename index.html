@@ -682,8 +682,8 @@
       { id: 'batchnorm', stage: 1, name: 'BatchNorm & Residual Blocks (2016)', desc: 'Deeper nets without vanishing gradients (+25% IQ, +6% Run Stability).', rpCost: 150, cashCost: 2400, iqMult: 1.25, stabBonus: 0.06, tokensB: 2 },
       { id: 'mixed_prec', stage: 1, name: 'FP16 Mixed Precision & AdamW', desc: 'Halves VRAM footprint (+35% effective compute & +8% Run Stability).', rpCost: 680, cashCost: 14000, req: 'batchnorm', effMult: 1.35, stabBonus: 0.08 },
       { id: 'transformers', stage: 1, name: "Sergei's Transformer Paper (2017)", desc: 'Self-attention replaces RNNs (×2.2 IQ scaling, unlocks LLMs).', rpCost: 600, cashCost: 0, requiresEvent: 'sergei_paper', iqMult: 2.2, tokensB: 20 },
-      { id: 'bpe_token', stage: 1, name: 'Subword BPE & Multi-Head Tuning', desc: 'Cleaner text tokenization (+28% IQ, +20% RP, +40B corpus).', rpCost: 2100, cashCost: 52000, req: 'transformers', iqMult: 1.28, rpMult: 1.20, tokensB: 40 },
-      { id: 'scaling_laws', stage: 1, name: 'Kaplan Empirical Scaling Laws (2020)', desc: 'Power-law loss predictability (+42% Model IQ, +25% RP).', rpCost: 3600, cashCost: 140000, req: 'bpe_token', iqMult: 1.42, rpMult: 1.25, tokensB: 180 },
+      { id: 'bpe_token', stage: 1, name: 'Subword BPE & Multi-Head Tuning', desc: 'Cleaner text tokenization (+28% IQ, +20% RP, +40B corpus).', rpCost: 1100, cashCost: 25000, req: 'transformers', iqMult: 1.28, rpMult: 1.20, tokensB: 40 },
+      { id: 'scaling_laws', stage: 1, name: 'Kaplan Empirical Scaling Laws (2020)', desc: 'Power-law loss predictability (+42% Model IQ, +25% RP).', rpCost: 1800, cashCost: 60000, req: 'bpe_token', iqMult: 1.42, rpMult: 1.25, tokensB: 180 },
       { id: 'chat_wrapper', stage: 1, name: 'Streaming Token API & Fine-Tuning', desc: 'Unlocks per-1M-token billing (×1.65 Stage 1 API revenue).', rpCost: 4800, cashCost: 240000, req: 'scaling_laws', revMult: 1.65 },
 
       // Stage 2 (4-Hour Company & DC Arc — 10 milestones)
@@ -1395,7 +1395,7 @@
     // Serving demand: customers need GPUs to run your model, and smarter (bigger) models need more.
     // Below the need, some customers go unserved and you lose income; with nothing serving, you earn nothing.
     function getServingNeedTF() {
-      const perIQ = state.stage === 1 ? 0.2 : (state.stage === 2 ? 60 : 6000);
+      const perIQ = state.stage === 1 ? 0.2 : (state.stage === 2 ? 15 : 2500);
       return Math.max(1, Math.max(10, state.bestIQ) * perIQ);
     }
     function getServingNeedShare() {
@@ -2908,7 +2908,7 @@
     function getArenaFrontier() {
       if (state.arenaStageStart === null || state.arenaStageStart === undefined) state.arenaStageStart = state.simTime || 0;
       const t = Math.max(0, (state.simTime || 0) - state.arenaStageStart);
-      const cfg = state.stage === 1 ? { base: 30, dbl: 480, cap: 250 } : (state.stage === 2 ? { base: 320, dbl: 900, cap: 3000 } : { base: 3200, dbl: 1800, cap: 1e6 });
+      const cfg = state.stage === 1 ? { base: 30, dbl: 420, cap: 180 } : (state.stage === 2 ? { base: 320, dbl: 900, cap: 3000 } : { base: 3200, dbl: 1800, cap: 1e6 });
       return Math.max(state.industrySotaIQ || 10, Math.min(cfg.cap, cfg.base * Math.pow(2, t / cfg.dbl)));
     }
 
@@ -3523,7 +3523,7 @@
 
     // ---------- STAGE TRANSITIONS & CHARTER CHOICE ----------
     function canAdvanceStage() {
-      if (state.stage === 1) return !!state.techs.scaling_laws && state.bestIQ >= 175 && state.cash >= 750000 && state.modelsShipped >= 5;
+      if (state.stage === 1) return !!state.techs.scaling_laws && state.bestIQ >= 175 && state.cash >= 200000 && state.modelsShipped >= 5;
       if (state.stage === 2) return !!state.techs.auto_agents && state.bestIQ >= 2800 && state.cash >= 650e6;
       return false;
     }
@@ -5126,8 +5126,8 @@
 
       if (state.stage === 1) {
         rivalBox.classList.add('hidden');
-        const c1 = !!state.techs.scaling_laws, c2 = state.bestIQ >= 175, c3 = state.cash >= 750000 && state.modelsShipped >= 5;
-        pct = ((c1 ? 34 : (state.techs.transformers ? 17 : 0)) + Math.min(33, (state.bestIQ / 175) * 33) + Math.min(33, (Math.max(0, state.cash) / 750000) * 33));
+        const c1 = !!state.techs.scaling_laws, c2 = state.bestIQ >= 175, c3 = state.cash >= 200000 && state.modelsShipped >= 5;
+        pct = ((c1 ? 34 : (state.techs.transformers ? 17 : 0)) + Math.min(33, (state.bestIQ / 175) * 33) + Math.min(33, (Math.max(0, state.cash) / 200000) * 33));
         const sg = state.starterGoal < STARTER_GOALS.length ? STARTER_GOALS[state.starterGoal] : null;
         const sgReward = sg ? [sg.cash ? `+${fmtCash(sg.cash)}` : '', sg.rp ? `+${sg.rp} RP` : ''].filter(Boolean).join(' · ') : '';
         cl.innerHTML = (sg ? `
@@ -5137,7 +5137,7 @@
           </div>` : '') + `
           <div class="flex justify-between gap-2"><span class="truncate">${c1 ? '✓' : '○'} Research Transformers &amp; Scaling Laws</span><span class="font-mono shrink-0">${c1 ? 'Done' : (state.techs.transformers ? '1/2' : '0/2')}</span></div>
           <div class="flex justify-between gap-2"><span class="truncate">${c2 ? '✓' : '○'} Reach L3 Few-Shot LLM (IQ 175)</span><span class="font-mono shrink-0">${fmtNum(state.bestIQ)}/175</span></div>
-          <div class="flex justify-between gap-2"><span class="truncate">${c3 ? '✓' : '○'} Seed Capital ($750K) &amp; 5 Models</span><span class="font-mono shrink-0">${fmtCash(state.cash)} · ${state.modelsShipped}/5</span></div>
+          <div class="flex justify-between gap-2"><span class="truncate">${c3 ? '✓' : '○'} Seed Capital ($200K) &amp; 5 Models</span><span class="font-mono shrink-0">${fmtCash(state.cash)} · ${state.modelsShipped}/5</span></div>
         `;
       } else if (state.stage === 2) {
         rivalBox.classList.add('hidden');
