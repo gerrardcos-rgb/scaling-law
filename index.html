@@ -826,6 +826,9 @@
         jobs: [],          // accepted contracts: { id, client, job, share, work, progress, pay, rp, grade, reqIQ }
         experiments: [],   // running research: { techId, share, work, progress }
         clientLoyalty: {},
+        clientRep: {},       // recurring clients' memory of you: -5..6
+        modelProfile: null,  // the launched model doing client work: { arch, ds, pre, har, saf, name }
+        twistCooldown: 0,
         retainers: [],     // { client, rate } recurring income from clients you over-delivered for
         offerTimer: 3,
         offerSeq: 0,
@@ -1343,35 +1346,100 @@
     }
     function getRetainerRate() { return (state.retainers || []).reduce((sum, r) => sum + r.rate, 0); }
 
-    // ---------- CONTRACT BOARD: EXPIRING CLIENT OFFERS, SERVED BY YOUR BEST MODEL ----------
+    // ---------- CONTRACT BOARD: CLIENT JOBS THAT NEED THE RIGHT KIND OF MODEL ----------
+    // Every job has a domain. In Stage 1 your architecture and dataset decide the fit;
+    // from Stage 2 it's the focus (Pre / Harness / Safety) of the model you last launched.
+    const JOB_DOMAINS = {
+      vision:    { label: 'Vision',    color: '#38bdf8', need: 'an image model: ConvNet, ideally trained on Photo Archive' },
+      seq:       { label: 'Sequence',  color: '#a855f7', need: 'a sequence model: RNN, or an LLM' },
+      text:      { label: 'Language',  color: '#22c55e', need: 'a language model: Transformer LLM on Wiki+Books or Code+ArXiv' },
+      reasoning: { label: 'Reasoning', color: '#f59e0b', need: 'a pre-training-heavy run (Pre slider 55%+)' },
+      agents:    { label: 'Agents',    color: '#ef4444', need: 'a harness-heavy run (Harness slider 45%+)' },
+      regulated: { label: 'Regulated', color: '#38bdf8', need: 'a safe model (Safety slider 35%+ or Safety score 70%+)' }
+    };
+    // Recurring clients come back every stage, grow with you, and remember how you treated them
+    const STORY_CLIENTS = [
+      { id: 'riverside', names: ['Riverside Radiology', 'Riverside Health Network', 'Riverside Global Health'],
+        jobs: [[['X-ray triage classifier', 'vision'], ['Scan report summariser', 'text']],
+               [['Clinical notes model', 'regulated'], ['Diagnosis reasoning assistant', 'reasoning']],
+               [['Planet-scale diagnostics', 'regulated'], ['Drug interaction solver', 'reasoning']]] },
+      { id: 'shopfast', names: ['ShopFast', 'ShopFast Marketplace', 'ShopFast Planet'],
+        jobs: [[['Review sentiment model', 'seq'], ['Product photo tagger', 'vision']],
+               [['Support agent fleet', 'agents'], ['Fraud reasoning engine', 'reasoning']],
+               [['Autonomous supply chain', 'agents'], ['Global shopping agents', 'agents']]] },
+      { id: 'pixelfox', names: ['Pixel Fox Games', 'Pixel Fox Interactive', 'Pixel Fox Worlds'],
+        jobs: [[['NPC dialogue model', 'text'], ['Player churn predictor', 'seq']],
+               [['Live NPC agents', 'agents'], ['Quest writer', 'reasoning']],
+               [['Living-world simulation', 'agents'], ['Infinite story engine', 'reasoning']]] },
+      { id: 'harbour', names: ['Harbour Credit Union', 'Harbour Bank', 'Harbour Global Bank'],
+        jobs: [[['Fraud-flag model', 'seq'], ['Cheque reader', 'vision']],
+               [['Compliance copilot', 'regulated'], ['Risk analyst agent', 'agents']],
+               [['Macro forecasting swarm', 'reasoning'], ['Regulator-grade audit AI', 'regulated']]] },
+      { id: 'unilab', names: ['University Lab', 'University Research Consortium', 'International Science Council'],
+        jobs: [[['Protein sequence baseline', 'seq'], ['Paper abstract summariser', 'text']],
+               [['Molecule screening run', 'reasoning'], ['Lab automation agents', 'agents']],
+               [['Fusion plasma control', 'reasoning'], ['Self-driving lab network', 'agents']]] }
+    ];
     const CONTRACT_CLIENTS = {
       1: [
-        ['Riverside Radiology', 'X-ray triage classifier'], ['ShopFast', 'Review sentiment model'],
-        ['Credit Union', 'Fraud-flag model'], ['Indie Game Studio', 'NPC dialogue model'],
-        ['Boutique Law Firm', 'Contract clause tagger'], ['Ag-Tech Startup', 'Crop disease vision'],
-        ['Podcast Network', 'Transcript summariser'], ['University Lab', 'Protein sequence baseline'],
-        ['Local Newspaper', 'Headline A/B predictor'], ['Dental Chain', 'Appointment no-show model']
+        ['Boutique Law Firm', 'Contract clause tagger', 'text'], ['Ag-Tech Startup', 'Crop disease vision', 'vision'],
+        ['Podcast Network', 'Transcript summariser', 'text'], ['Local Newspaper', 'Headline A/B predictor', 'seq'],
+        ['Dental Chain', 'Appointment no-show model', 'seq'], ['Wildlife Charity', 'Camera-trap animal spotter', 'vision'],
+        ['Courier Startup', 'Parcel label reader', 'vision'], ['Music App', 'Playlist sequencer', 'seq']
       ],
       2: [
-        ['Fortune 500 Bank', 'Compliance copilot'], ['Hospital Network', 'Clinical notes model'],
-        ['Game Publisher', 'Live NPC agents'], ['Logistics Giant', 'Route-planning agent'],
-        ['Satellite Startup', 'Imagery analyst'], ['Big-Box Retailer', 'Support agent fleet'],
-        ['Pharma Co.', 'Molecule screening run'], ['Government Agency', 'Document translation'],
-        ['Insurance Major', 'Claims triage agent'], ['Media Conglomerate', 'Dubbing & captioning']
+        ['Logistics Giant', 'Route-planning agent', 'agents'], ['Satellite Startup', 'Imagery analyst', 'reasoning'],
+        ['Government Agency', 'Document translation', 'regulated'], ['Insurance Major', 'Claims triage agent', 'agents'],
+        ['Media Conglomerate', 'Dubbing & captioning', 'agents'], ['Law Firm Network', 'Case-law researcher', 'reasoning'],
+        ['Pharma Co.', 'Trial data auditor', 'regulated']
       ],
       3: [
-        ['G7 Treasury', 'Macro forecasting swarm'], ['Global Pharma', 'Drug discovery sweep'],
-        ['Megacity', 'Traffic & grid optimiser'], ['Space Agency', 'Mission planning AI'],
-        ['Reinsurer', 'Climate risk model'], ['Chip Foundry', 'Lithography optimiser'],
-        ['Fusion Consortium', 'Plasma control policy'], ['Sovereign Fund', 'Portfolio agent swarm']
+        ['G7 Treasury', 'Policy simulation', 'reasoning'], ['Megacity', 'Traffic & grid optimiser', 'agents'],
+        ['Space Agency', 'Mission planning AI', 'reasoning'], ['Reinsurer', 'Climate risk model', 'regulated'],
+        ['Chip Foundry', 'Lithography optimiser', 'reasoning'], ['Sovereign Fund', 'Portfolio agent swarm', 'agents']
       ]
     };
     const CONTRACT_KINDS = {
       easy:    { label: 'Routine', reqMin: 0.40, reqSpan: 0.20, share: 0.20, dur: 55,  payMult: 1.00, expires: 110 },
       fit:     { label: 'Standard', reqMin: 0.80, reqSpan: 0.25, share: 0.30, dur: 85,  payMult: 1.15, expires: 95 },
       stretch: { label: 'Stretch', reqMin: 1.10, reqSpan: 0.25, share: 0.40, dur: 115, payMult: 1.55, expires: 100 },
-      rush:    { label: 'Rush', reqMin: 0.55, reqSpan: 0.30, share: 0.50, dur: 40,  payMult: 1.90, expires: 45 }
+      rush:    { label: 'Rush', reqMin: 0.55, reqSpan: 0.30, share: 0.50, dur: 40,  payMult: 1.90, expires: 45 },
+      loyal:   { label: 'Loyal client', reqMin: 0.70, reqSpan: 0.20, share: 0.30, dur: 90,  payMult: 2.20, expires: 200 }
     };
+
+    // The model doing client work: the last one you launched (Stage 1 architecture/data, later its run focus)
+    function getModelProfile() {
+      return state.modelProfile || { arch: 'classifier', ds: 'public', pre: 45, har: 35, saf: 20, name: state.flagshipName };
+    }
+    const ARCH_FIT = { vision: { classifier: 1.0, rnn: 0.55, llm: 0.8 }, seq: { classifier: 0.55, rnn: 1.0, llm: 0.9 }, text: { classifier: 0.45, rnn: 0.8, llm: 1.1 } };
+    const DS_FIT = { images: { vision: 1.15 }, curated: { text: 1.1, seq: 1.05 }, code: { text: 1.1, seq: 1.05 } };
+    function getJobFit(domain) {
+      const p = getModelProfile();
+      if (ARCH_FIT[domain]) {
+        if (state.stage >= 2) return 1.0; // a frontier transformer handles 2016-era jobs fine
+        return ARCH_FIT[domain][p.arch || 'classifier'] * ((DS_FIT[p.ds] || {})[domain] || 1);
+      }
+      if (domain === 'reasoning') return p.pre >= 55 ? 1.15 : (p.pre <= 30 ? 0.85 : 1.0);
+      if (domain === 'agents') return p.har >= 45 ? 1.15 : (p.har <= 20 ? 0.85 : 1.0);
+      if (domain === 'regulated') return (p.saf >= 35 || state.safety >= 70) ? 1.15 : (state.safety < 45 ? 0.8 : 1.0);
+      return 1.0;
+    }
+    function getFitLabel(fit) {
+      if (fit >= 1.08) return { text: 'Great fit', color: 'var(--success)' };
+      if (fit >= 0.95) return { text: 'Good fit', color: 'var(--primary)' };
+      if (fit >= 0.75) return { text: 'Weak fit', color: 'var(--warning)' };
+      return { text: 'Wrong kind of model', color: 'var(--error)' };
+    }
+    function tunedFit(fit) { return Math.max(fit, Math.min(1.0, fit + 0.35)); }
+
+    function getStoryClient(id) { return STORY_CLIENTS.find(c => c.id === id); }
+    function getClientRep(id) { return (state.clientRep && state.clientRep[id]) || 0; }
+    function changeClientRep(id, delta) {
+      if (!id) return;
+      if (!state.clientRep) state.clientRep = {};
+      state.clientRep[id] = clamp(getClientRep(id) + delta, -5, 6);
+    }
+    function repStars(rep) { return rep > 0 ? '★'.repeat(Math.min(5, rep)) : (rep < 0 ? 'strained' : 'new'); }
 
     // $/s a contract holding `share` of the GPUs pays: ~1.8× the serving revenue those GPUs would have earned
     // (serving income is concave in compute from Stage 2 on), scaled up for harder jobs.
@@ -1384,40 +1452,85 @@
       return Math.max(state.stage === 1 ? s1 : 0, serving);
     }
 
-    function getContractGrade(reqIQ) {
-      const ratio = state.bestIQ / Math.max(1, reqIQ);
+    function getContractGrade(reqIQ, fit = 1) {
+      const ratio = (state.bestIQ * fit) / Math.max(1, reqIQ);
       if (ratio >= 1.5) return { key: 'exceed', label: 'Will exceed', speed: 1.25, color: 'var(--success)', ratio };
       if (ratio >= 1.0) return { key: 'deliver', label: 'Can deliver', speed: 1.0, color: 'var(--primary)', ratio };
       if (ratio >= 0.75) return { key: 'shaky', label: 'Shaky (40% rejection risk)', speed: 0.85, color: 'var(--warning)', ratio };
-      return { key: 'unable', label: `Needs IQ ${fmtNum(Math.ceil(reqIQ * 0.75))}+`, speed: 0, color: 'var(--error)', ratio };
+      return { key: 'unable', label: 'Not good enough', speed: 0, color: 'var(--error)', ratio };
     }
 
-    function makeContractOffer(kindKey) {
+    function makeContractOffer(kindKey, familyId, wantDomain) {
       const kinds = ['easy', 'fit', 'fit', 'stretch', 'stretch', 'rush'];
       kindKey = kindKey || kinds[Math.floor(Math.random() * kinds.length)];
       const k = CONTRACT_KINDS[kindKey];
-      const pool = CONTRACT_CLIENTS[state.stage] || CONTRACT_CLIENTS[1];
-      const taken = new Set([...state.contractOffers, ...state.jobs].map(o => o.client));
-      const free = pool.filter(c => !taken.has(c[0]));
-      const [client, job] = (free.length ? free : pool)[Math.floor(Math.random() * (free.length || pool.length))];
+      const taken = new Set([...state.contractOffers, ...state.jobs].map(o => o.family || o.client));
+      // ~45% of offers come from a recurring client (more often if they like you; never if they've written you off)
+      let fam = familyId ? getStoryClient(familyId) : null;
+      const si = Math.min(2, state.stage - 1);
+      if (fam && wantDomain && !fam.jobs[si].some(x => x[1] === wantDomain)) fam = null;
+      if (!fam && Math.random() < 0.45) {
+        const options = STORY_CLIENTS.filter(c => !taken.has(c.id) && getClientRep(c.id) > -3 && (!wantDomain || c.jobs[si].some(x => x[1] === wantDomain)));
+        const weighted = options.flatMap(c => Array(Math.max(1, 2 + getClientRep(c.id))).fill(c));
+        if (weighted.length) fam = weighted[Math.floor(Math.random() * weighted.length)];
+      }
+      let client, job, domain, family = null;
+      if (fam) {
+        const jobs = fam.jobs[si].filter(x => !wantDomain || x[1] === wantDomain);
+        [job, domain] = jobs[Math.floor(Math.random() * jobs.length)];
+        client = fam.names[si];
+        family = fam.id;
+      } else {
+        const all = CONTRACT_CLIENTS[state.stage] || CONTRACT_CLIENTS[1];
+        const pool = all.filter(c => !wantDomain || c[2] === wantDomain).length ? all.filter(c => !wantDomain || c[2] === wantDomain) : all;
+        const free = pool.filter(c => !taken.has(c[0]));
+        [client, job, domain] = (free.length ? free : pool)[Math.floor(Math.random() * (free.length || pool.length))];
+      }
       const reqIQ = Math.max(8, Math.round(Math.max(10, state.bestIQ) * (k.reqMin + Math.random() * k.reqSpan)));
       const share = clamp(Math.round((k.share + (Math.random() - 0.5) * 0.1) * 20) / 20, 0.10, 0.60);
       const stageDur = state.stage === 1 ? 1 : (state.stage === 2 ? 1.6 : 2.0);
       const dur = k.dur * stageDur * (0.85 + Math.random() * 0.3);
       const effTF = Math.max(1, getComputeStats().effectiveTF);
-      const pay = Math.round(contractRate(reqIQ, share) * k.payMult * dur);
+      const repMult = family ? clamp(1 + getClientRep(family) * 0.06, 0.85, 1.35) : 1;
+      const pay = Math.round(contractRate(reqIQ, share) * k.payMult * repMult * dur);
       const rp = Math.max(5, Math.round(getRPRate() * dur * 0.5 * (share / 0.30)));
       state.offerSeq = (state.offerSeq || 0) + 1;
-      return { id: `k${state.offerSeq}`, kind: kindKey, client, job, reqIQ, share, work: dur * share * effTF, pay, rp,
+      return { id: `k${state.offerSeq}`, kind: kindKey, client, job, domain, family, reqIQ, share, work: dur * share * effTF, pay, rp,
                expires: k.expires * (0.85 + Math.random() * 0.3), life: 0 };
     }
 
     function seedContractOffers() {
       state.contractOffers = [];
-      state.contractOffers.push(makeContractOffer('easy'));
-      state.contractOffers.push(makeContractOffer('fit'));
-      state.contractOffers.push(makeContractOffer('stretch'));
+      if (state.stage === 1) {
+        // Day one: one job your starter ConvNet can do, one it can't (yet)
+        state.contractOffers.push(makeContractOffer('easy', 'riverside', 'vision'));
+        state.contractOffers.push(makeContractOffer('easy', null, 'vision'));
+        state.contractOffers.push(makeContractOffer('fit', 'pixelfox'));
+      } else {
+        state.contractOffers.push(makeContractOffer('easy'));
+        state.contractOffers.push(makeContractOffer('fit'));
+        state.contractOffers.push(makeContractOffer('stretch'));
+      }
       state.offerTimer = 20;
+    }
+
+    // New era: recurring clients grow up with you, and they remember
+    function graduateStoryClients() {
+      const si = Math.min(2, state.stage - 1);
+      for (const c of STORY_CLIENTS) {
+        const rep = getClientRep(c.id);
+        if (rep >= 3) {
+          state.contractOffers = state.contractOffers.filter(x => x.family !== c.id);
+          const o = makeContractOffer('loyal', c.id);
+          state.contractOffers.push(o);
+          addLog(`${c.names[si - 1] || c.names[0]} is now ${c.names[si]}. They remember you: first call goes to you (${fmtCash(o.pay)} loyal-client job).`, 'good');
+        } else if (rep <= -2) {
+          addLog(`${c.names[si - 1] || c.names[0]} grew into ${c.names[si]} and signed with ApexAI. They haven't forgotten how you treated them.`, 'warn');
+          changeClientRep(c.id, 1); // time heals, a little
+        } else if (rep > 0) {
+          addLog(`${c.names[si - 1] || c.names[0]} is now ${c.names[si]}, and still a client.`, 'info');
+        }
+      }
     }
 
     function jobEta(job) {
@@ -1425,21 +1538,24 @@
       return (job.work - job.progress) / rate;
     }
 
-    function acceptContract(id) {
+    function acceptContract(id, tune = false) {
       const o = state.contractOffers.find(x => x.id === id);
       if (!o) return;
-      const g = getContractGrade(o.reqIQ);
-      if (g.key === 'unable') { Sound.alert(); addLog(`${o.client} needs a smarter model (IQ ${fmtNum(o.reqIQ)}).`, 'warn'); return; }
+      const baseFit = getJobFit(o.domain);
+      const fit = tune ? tunedFit(baseFit) : baseFit;
+      const g = getContractGrade(o.reqIQ, fit);
+      if (g.key === 'unable') { Sound.alert(); addLog(`${o.client} needs a better model for this (IQ ${fmtNum(o.reqIQ)}, ${(JOB_DOMAINS[o.domain] || {}).label || ''}).`, 'warn'); return; }
       if (!poolFits(o.share)) { Sound.alert(); addLog(`Not enough free GPUs for ${o.client} (needs ${pctTxt(o.share)}, ${pctTxt(getServingShare())} free).`, 'warn'); return; }
       state.contractOffers = state.contractOffers.filter(x => x.id !== id);
       // Clients pay a 25% deposit on signing, the rest on delivery
       const deposit = Math.round(o.pay * 0.25);
       state.cash += deposit; state.totalEarned += deposit;
-      state.jobs.push({ id: o.id, client: o.client, job: o.job, kind: o.kind, reqIQ: o.reqIQ, share: o.share, work: o.work, progress: 0,
-                        pay: o.pay - deposit, rp: o.rp, grade: g.key, speed: g.speed });
+      state.jobs.push({ id: o.id, client: o.client, job: o.job, kind: o.kind, domain: o.domain, family: o.family, reqIQ: o.reqIQ, share: o.share,
+                        work: o.work * (tune ? 1.4 : 1), progress: 0, pay: o.pay - deposit, rp: o.rp, grade: g.key, speed: g.speed, fit, tuned: tune,
+                        twistAt: Math.random() < 0.40 ? 0.30 + Math.random() * 0.35 : null, twistDone: false });
       Sound.click();
       spawnOrb(`+${fmtCash(deposit)} deposit`, '#22c55e');
-      addLog(`Signed ${o.client}: ${o.job} (${pctTxt(o.share)} of GPUs · ${fmtCash(deposit)} deposit, ${fmtCash(o.pay - deposit)} on delivery).`, 'info');
+      addLog(`Signed ${o.client}: ${o.job}${tune ? ' (fine-tuning first, +40% time)' : ''} · ${pctTxt(o.share)} of GPUs · ${fmtCash(deposit)} deposit, ${fmtCash(o.pay - deposit)} on delivery.`, 'info');
       renderAll();
     }
 
@@ -1448,7 +1564,8 @@
       if (!j) return;
       state.jobs = state.jobs.filter(x => x.id !== id);
       state.publicTrust = clamp(state.publicTrust - 2, 0, 100);
-      state.clientLoyalty[j.client] = 0;
+      state.clientLoyalty[j.family || j.client] = 0;
+      changeClientRep(j.family, -3);
       Sound.alert();
       addLog(`Walked away from ${j.client}'s ${j.job}. They won't forget it (-2 Trust).`, 'warn');
       renderAll();
@@ -1456,18 +1573,26 @@
 
     function completeContract(j) {
       state.jobs = state.jobs.filter(x => x !== j);
+      const key = j.family || j.client;
       let pay = j.pay, rp = j.rp;
       let msg, tone = 'good';
-      if (j.grade === 'shaky' && Math.random() < 0.40) {
+      if (j.patched && Math.random() < 0.35) {
+        pay = Math.round(pay * 0.6);
+        changeClientRep(j.family, -1);
+        msg = `${j.client} found more bugs your quick patch missed. They docked the final payment to ${fmtCash(pay)}.`;
+        tone = 'warn';
+      } else if (j.grade === 'shaky' && Math.random() < 0.40) {
         pay = Math.round(pay * 0.15); rp = Math.round(rp * 0.5);
         state.publicTrust = clamp(state.publicTrust - 1, 0, 100);
-        state.clientLoyalty[j.client] = 0;
+        state.clientLoyalty[key] = 0;
+        changeClientRep(j.family, -2);
         msg = `${j.client} REJECTED your ${j.job}: your model wasn't good enough. Paid ${fmtCash(pay)} kill fee (-1 Trust).`;
         tone = 'warn';
       } else if (j.grade === 'exceed') {
         pay = Math.round(pay * 1.33); // +25% bonus on the whole contract value
-        const loyal = (state.clientLoyalty[j.client] || 0) + 1;
-        state.clientLoyalty[j.client] = loyal;
+        changeClientRep(j.family, 2);
+        const loyal = (state.clientLoyalty[key] || 0) + 1;
+        state.clientLoyalty[key] = loyal;
         msg = `${j.client} is thrilled with ${j.job}: +${fmtCash(pay)} incl. 25% bonus, +${fmtNum(rp)} RP.`;
         if (loyal >= 2 && !state.retainers.some(r => r.client === j.client) && state.retainers.length < 4) {
           const rate = Math.max(1, pay * 0.0033);
@@ -1476,6 +1601,7 @@
           spawnOrb(`RETAINER: ${j.client}`, '#22c55e', 0.5, 0.3);
         }
       } else {
+        changeClientRep(j.family, 1);
         msg = `Delivered ${j.job} to ${j.client}: +${fmtCash(pay)}, +${fmtNum(rp)} RP.`;
       }
       state.cash += pay; state.totalEarned += pay; state.rp += rp;
@@ -1483,6 +1609,72 @@
       Sound.buy();
       spawnOrb(`+${fmtCash(pay)}`, tone === 'good' ? '#22c55e' : '#f59e0b');
       addLog(msg, tone);
+    }
+
+    // ---------- MID-JOB TWISTS: CLIENTS CHANGE THEIR MINDS ----------
+    const SCOPE_EXTRAS = ['a Spanish version', 'a mobile app', 'real-time mode', 'two more departments', 'an audit log', 'a dashboard for the CEO'];
+    function openContractTwist(j) {
+      const types = ['scope', 'rush', 'bug', 'praise'];
+      const type = types[Math.floor(Math.random() * types.length)];
+      const pctDone = Math.round(clamp(j.progress / j.work, 0, 1) * 100);
+      const done = (msg, tone = 'info') => { if (msg) addLog(msg, tone); closeModal(); };
+      const kicker = `CLIENT CALL · ${j.client.toUpperCase()}`;
+      if (type === 'scope') {
+        const extra = SCOPE_EXTRAS[Math.floor(Math.random() * SCOPE_EXTRAS.length)];
+        const addPay = Math.round((j.pay / 0.75) * 0.5);
+        showModal({ kicker, title: `"Could it also do ${extra}?"`,
+          body: `${j.client} loves the progress on ${j.job} (${pctDone}% done) and wants to add ${extra}. More work, more money.`,
+          actions: [
+            { label: `Yes: +40% work, +${fmtCash(addPay)} on delivery`, style: 'btn-primary', fn: () => {
+              j.work *= 1.4; j.pay += addPay; changeClientRep(j.family, 1);
+              done(`Expanded ${j.job} for ${j.client} with ${extra} (+${fmtCash(addPay)}).`, 'good');
+            }},
+            { label: 'Politely say no and stick to the original scope', style: '', fn: () => done(`Kept ${j.job} to the original scope.`) }
+          ]});
+      } else if (type === 'rush') {
+        const canBoost = poolFits(0.15);
+        showModal({ kicker, title: 'Their launch just moved up',
+          body: `${j.client} needs ${j.job} sooner than agreed. They'll pay for the hurry, but it means pulling GPUs off something else.`,
+          actions: [
+            ...(canBoost ? [{ label: `Throw more GPUs at it (+15% of GPUs, much faster, +20% pay)`, style: 'btn-primary', fn: () => {
+              j.share += 0.15; j.pay = Math.round(j.pay * 1.2); changeClientRep(j.family, 1);
+              done(`Moved more GPUs onto ${j.job} for ${j.client} (+20% pay).`, 'good');
+            }}] : []),
+            { label: `Hold the original date (-10% pay${j.family ? ', they will be annoyed' : ''})`, style: canBoost ? '' : 'btn-primary', fn: () => {
+              j.pay = Math.round(j.pay * 0.9); changeClientRep(j.family, -1);
+              done(`Held ${j.job} to the original date. ${j.client} knocked 10% off.`, 'warn');
+            }}
+          ]});
+      } else if (type === 'bug') {
+        showModal({ kicker, title: 'Your model is failing on edge cases',
+          body: `${j.client}'s QA team found inputs where ${j.job} falls apart. You can hack a patch now, or retrain on their failure cases.`,
+          actions: [
+            { label: 'Fix it properly (+25% work, they trust you more)', style: 'btn-success', fn: () => {
+              j.work *= 1.25; changeClientRep(j.family, 1);
+              done(`Retraining ${j.job} on ${j.client}'s edge cases.`, 'good');
+            }},
+            { label: 'Ship a quick patch (no delay, 35% chance they find more bugs: -40% pay)', style: 'btn-warning', fn: () => {
+              j.patched = true;
+              done(`Quick-patched ${j.job}. Fingers crossed.`, 'warn');
+            }}
+          ]});
+      } else {
+        showModal({ kicker, title: 'Your early demo blew them away',
+          body: `${j.client} just saw a preview of ${j.job} and they're excited. Use the moment.`,
+          actions: [
+            { label: 'Ask for a bigger budget (+25% pay)', style: 'btn-success', fn: () => {
+              j.pay = Math.round(j.pay * 1.25);
+              done(`${j.client} raised the budget for ${j.job} by 25%.`, 'good');
+            }},
+            { label: 'Ask for an introduction (a new offer from their network now)', style: 'btn-primary', fn: () => {
+              changeClientRep(j.family, 1);
+              const o = makeContractOffer('fit');
+              o.pay = Math.round(o.pay * 1.2);
+              state.contractOffers.push(o);
+              done(`${j.client} introduced you to ${o.client}: new offer on the board (${fmtCash(o.pay)}).`, 'good');
+            }}
+          ]});
+      }
     }
 
     function tickContracts(dt) {
@@ -1494,14 +1686,21 @@
           addLog(`Wrapped up ${j.client}'s ${j.job} on the way out (+${fmtCash(j.pay)}).`, 'good');
         }
         state.jobs = [];
+        const firstStage = !state.offersStage;
         state.offersStage = state.stage;
         seedContractOffers();
+        if (!firstStage) graduateStoryClients();
         changed = true;
       }
       const effTF = Math.max(1, getComputeStats().effectiveTF);
+      state.twistCooldown = Math.max(0, (state.twistCooldown || 0) - dt);
       for (const j of [...state.jobs]) {
         j.progress += j.share * effTF * (j.speed || 1) * dt;
-        if (j.progress >= j.work) { completeContract(j); changed = true; }
+        if (j.progress >= j.work) { completeContract(j); changed = true; continue; }
+        if (j.twistAt && !j.twistDone && j.progress / j.work >= j.twistAt && !isModalOpen()) {
+          j.twistDone = true;
+          if (state.twistCooldown <= 0) { state.twistCooldown = 90; openContractTwist(j); changed = true; }
+        }
       }
       for (const o of [...state.contractOffers]) {
         o.life += dt;
@@ -1512,8 +1711,11 @@
         state.offerTimer = 24 + Math.random() * 18;
         if (state.contractOffers.length < 4) {
           // Always keep at least one job on the board your current model can actually do
-          const doable = state.contractOffers.some(x => getContractGrade(x.reqIQ).ratio >= 1);
-          const o = makeContractOffer(doable ? null : 'easy');
+          const doable = state.contractOffers.some(x => getContractGrade(x.reqIQ, getJobFit(x.domain)).ratio >= 1);
+          // ...and that job suits the kind of model you actually have
+          const p = getModelProfile();
+          const suits = state.stage === 1 ? ({ classifier: 'vision', rnn: 'seq', llm: 'text' }[p.arch] || 'vision') : null;
+          const o = makeContractOffer(doable ? null : 'easy', null, doable ? null : suits);
           state.contractOffers.push(o);
           if (o.kind === 'rush' || o.kind === 'stretch') addLog(`New ${CONTRACT_KINDS[o.kind].label.toLowerCase()} offer: ${o.client} wants ${o.job} (${fmtCash(o.pay)}).`, 'info');
           changed = true;
@@ -2086,6 +2288,8 @@
         iqMult: 1,
         contaminated: false,
         dsName: dsProf.name,
+        dsKey: dsProf.key,
+        arch: state.stage === 1 ? (document.getElementById('sel-model-type')?.value || 'classifier') : 'llm',
         dsRp: dsProf.rp,
         gtm: state.gtmChannel,
         pre: state.sliderPre,
@@ -2676,6 +2880,8 @@
     function applyModelLaunch(ctx, modelName, play, keynoteOutcome) {
       state.bestIQ = Math.max(state.bestIQ, ctx.finalIQ);
       state.flagshipName = modelName;
+      // This release becomes the model that does your client work
+      state.modelProfile = { arch: ctx.tr.arch || 'classifier', ds: ctx.tr.dsKey || 'public', pre: ctx.tr.pre, har: ctx.tr.har, saf: ctx.tr.saf, name: modelName };
       state.modelsShipped += 1;
 
       const newTier = getIntelligenceTier(state.bestIQ);
@@ -4634,40 +4840,65 @@
     function renderContractBoardHTML() {
       const free = getServingShare();
       const effTF = Math.max(1, getComputeStats().effectiveTF);
-      const kindColor = { easy: 'var(--muted-foreground)', fit: 'var(--primary)', stretch: 'var(--chart-2)', rush: 'var(--error)' };
+      const prof = getModelProfile();
+      const kindColor = { easy: 'var(--muted-foreground)', fit: 'var(--primary)', stretch: 'var(--chart-2)', rush: 'var(--error)', loyal: 'var(--success)' };
+      const archName = { classifier: 'ConvNet', rnn: 'RNN', llm: 'Transformer LLM' };
+      const dsName = state.stage === 1 && DATASETS_S1[prof.ds] ? DATASETS_S1[prof.ds].name : null;
+      const modelLine = state.stage === 1
+        ? `${archName[prof.arch] || 'ConvNet'}${dsName ? ` on ${dsName}` : ''}`
+        : `Pre ${prof.pre}% · Harness ${prof.har}% · Safety ${prof.saf}%`;
+      const domainBadge = (d) => {
+        const dm = JOB_DOMAINS[d];
+        return dm ? `<span class="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded" title="Needs ${dm.need}" style="background:var(--secondary); color:${dm.color};">${dm.label}</span>` : '';
+      };
+      const clientTag = (family) => {
+        if (!family) return '';
+        const rep = getClientRep(family);
+        return `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded" title="Recurring client: they grow with you each stage and remember how you treat them" style="background:var(--secondary); color:${rep < 0 ? 'var(--error)' : 'var(--warning)'};">Recurring · ${repStars(rep)}</span>`;
+      };
       const jobsHTML = state.jobs.map(j => {
         const g = { exceed: ['Exceeding', 'var(--success)'], deliver: ['On spec', 'var(--primary)'], shaky: ['Shaky', 'var(--warning)'] }[j.grade] || ['On spec', 'var(--primary)'];
         return `
           <div class="subpanel p-2.5 space-y-1.5">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">
-                <div class="text-sm font-semibold truncate">${j.client} · ${j.job}</div>
+                <div class="flex items-center gap-1.5 flex-wrap">${domainBadge(j.domain)}${clientTag(j.family)}<span class="text-sm font-semibold truncate">${j.client}</span></div>
+                <div class="text-xs">${j.job}${j.tuned ? ' <span class="text-[var(--muted-foreground)]">(fine-tuned)</span>' : ''}${j.patched ? ' <span style="color:var(--warning);">(quick patch)</span>' : ''}</div>
                 <div class="text-xs text-[var(--muted-foreground)]">
                   <span class="font-mono">${pctTxt(j.share)} GPUs</span> · <span style="color:${g[1]};">${g[0]}</span> ·
                   <strong style="color:var(--success);">${fmtCash(j.pay)}</strong> on delivery · <span id="job-eta-${j.id}" class="font-mono">${fmtDur(jobEta(j))}</span>
                 </div>
               </div>
-              <button class="btn shrink-0" title="Walk away: frees the GPUs, costs 2 Trust" onclick="cancelContract('${j.id}')">Drop</button>
+              <button class="btn shrink-0" title="Walk away: frees the GPUs, costs 2 Trust and the client's goodwill" onclick="cancelContract('${j.id}')">Drop</button>
             </div>
             <div class="progress-track"><div id="job-bar-${j.id}" class="progress-fill" style="width:${clamp(j.progress / j.work * 100, 0, 100)}%; background: var(--warning);"></div></div>
           </div>`;
       }).join('');
       const offersHTML = state.contractOffers.map(o => {
-        const g = getContractGrade(o.reqIQ);
+        const fit = getJobFit(o.domain);
+        const fl = getFitLabel(fit);
+        const g = getContractGrade(o.reqIQ, fit);
+        const tg = getContractGrade(o.reqIQ, tunedFit(fit));
+        const canTune = fit < 0.95 && tg.key !== 'unable';
         const k = CONTRACT_KINDS[o.kind] || CONTRACT_KINDS.fit;
         const eta = o.work / (o.share * effTF * (g.speed || 1));
         const fits = o.share <= free + 0.0001;
+        const dm = JOB_DOMAINS[o.domain];
         return `
           <div class="subpanel p-2.5 space-y-1">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
-                <div class="flex items-center gap-1.5">
+                <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded" style="background:var(--secondary); color:${kindColor[o.kind] || 'var(--foreground)'};">${k.label}</span>
-                  <span class="text-sm font-semibold truncate">${o.client}</span>
+                  ${domainBadge(o.domain)}${clientTag(o.family)}
                 </div>
-                <div class="text-xs mt-0.5">${o.job}</div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">
-                  Req IQ <span class="font-mono">${fmtNum(o.reqIQ)}</span> · <span style="color:${g.color};">${g.label}</span>
+                <div class="text-sm font-semibold truncate mt-0.5">${o.client}</div>
+                <div class="text-xs">${o.job}</div>
+                <div class="text-xs mt-0.5">
+                  <span style="color:${fl.color};">${fl.text}</span>${dm && fit < 0.95 ? ` <span class="text-[var(--muted-foreground)]">· needs ${dm.need}</span>` : ''}
+                </div>
+                <div class="text-xs text-[var(--muted-foreground)]">
+                  Req IQ <span class="font-mono">${fmtNum(o.reqIQ)}</span> · <span data-offer-grade="${o.id}" style="color:${g.color};">${g.label}</span>
                 </div>
                 <div class="text-xs text-[var(--muted-foreground)]">
                   Holds <span class="font-mono" style="color:${fits ? 'var(--foreground)' : 'var(--error)'};">${pctTxt(o.share)} GPUs</span> for ~<span class="font-mono">${fmtDur(eta)}</span> ·
@@ -4676,6 +4907,7 @@
               </div>
               <div class="flex flex-col items-end gap-1 shrink-0">
                 <button data-offer-btn="${o.id}" class="btn btn-primary" ${g.key === 'unable' || !fits ? 'disabled' : ''} onclick="acceptContract('${o.id}')">${g.key === 'unable' ? 'Too hard' : (fits ? 'Accept' : 'No GPUs')}</button>
+                ${canTune ? `<button data-tune-btn="${o.id}" class="btn" title="Fine-tune your model for this job first: better fit, 40% longer" ${!fits ? 'disabled' : ''} onclick="acceptContract('${o.id}', true)">Fine-tune (+40% time)</button>` : ''}
                 <span id="offer-exp-${o.id}" class="text-[11px] font-mono text-[var(--muted-foreground)]">${fmtDur(o.expires - o.life)} left</span>
               </div>
             </div>
@@ -4686,9 +4918,12 @@
         <div class="space-y-1.5">
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Contract Board</span>
-            <span class="text-xs font-mono text-[var(--muted-foreground)]">Your model IQ ${fmtNum(state.bestIQ)} · <span id="board-free">${pctTxt(free)}</span> GPUs free</span>
+            <span class="text-xs font-mono text-[var(--muted-foreground)]"><span id="board-free">${pctTxt(free)}</span> GPUs free</span>
           </div>
-          <div class="text-xs text-[var(--muted-foreground)] leading-snug">Clients pay well, but every job holds GPUs that could be training your next model or serving traffic. Over-deliver (your IQ ≥ 1.5× the requirement) twice for a client and they sign a retainer.</div>
+          <div class="subpanel px-2.5 py-1.5 text-xs">
+            Your model doing client work: <strong>${prof.name || state.flagshipName}</strong> · IQ ${fmtNum(state.bestIQ)} · <span class="text-[var(--muted-foreground)]">${modelLine}</span>
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)] leading-snug">Each job needs a certain kind of model. A good fit and plenty of IQ means a fast, happy client. Recurring clients grow with you each stage and remember how you treated them.</div>
           ${jobsHTML ? `<div class="space-y-1.5">${jobsHTML}</div>` : ''}
           ${offersHTML || '<div class="subpanel p-2.5 text-xs text-[var(--muted-foreground)]">No open offers. New clients call every ~30s.</div>'}
           ${ret.length ? `<div class="text-xs text-[var(--muted-foreground)]">Retainers: ${ret.map(r => `${r.client} <span class="font-mono" style="color:var(--success);">+${fmtCash(r.rate)}/s</span>`).join(' · ')}</div>` : ''}
@@ -4705,13 +4940,16 @@
       for (const o of state.contractOffers) {
         const ex = document.getElementById(`offer-exp-${o.id}`);
         if (ex) { const left = o.expires - o.life; ex.textContent = `${fmtDur(left)} left`; ex.style.color = left < 15 ? 'var(--error)' : ''; }
+        const fit = getJobFit(o.domain);
+        const g = getContractGrade(o.reqIQ, fit);
+        const fits = o.share <= free + 0.0001;
         const btn = container.querySelector(`button[data-offer-btn="${o.id}"]`);
         if (btn) {
-          const g = getContractGrade(o.reqIQ);
-          const fits = o.share <= free + 0.0001;
           btn.disabled = g.key === 'unable' || !fits;
           btn.textContent = g.key === 'unable' ? 'Too hard' : (fits ? 'Accept' : 'No GPUs');
         }
+        const tb = container.querySelector(`button[data-tune-btn="${o.id}"]`);
+        if (tb) tb.disabled = !fits;
       }
     }
 
