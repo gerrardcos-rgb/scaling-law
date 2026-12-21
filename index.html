@@ -4953,6 +4953,20 @@
       }
     }
 
+    // Plain-language read of your space and power situation for the Hardware tab
+    function getHardwareHealth(cs) {
+      const load = cs.powerUsedKW / Math.max(0.1, cs.powerCapKW);
+      const spaceUsed = state.stage === 1 ? cs.roomSlotsUsed : cs.rackUsed;
+      const spaceCap = state.stage === 1 ? cs.roomSlotsCap : cs.rackCap;
+      const spaceItem = state.stage === 1 ? 'Wire Racks & Spare Room' : 'a Substation & Cooling Bay';
+      const powerItem = state.stage === 1 ? 'Window AC or the 240V Rewire' : 'a Substation & Cooling Bay';
+      if (load > 1.0) return { load, color: 'var(--error)', hint: `Over the power limit: every GPU is throttled to ${Math.round(cs.throttle * 100)}% speed and runs are less stable. Buy ${powerItem}.` };
+      if (load > 0.9) return { load, color: 'var(--warning)', hint: `Power nearly maxed (${Math.round(load * 100)}%): runs are less stable and the next GPU will throttle everything. Buy ${powerItem}.` };
+      if (spaceUsed >= spaceCap) return { load, color: 'var(--warning)', hint: `Out of space: buy ${spaceItem} to fit more GPUs.` };
+      if (load > 0.78) return { load, color: 'var(--warning)', hint: `Power at ${Math.round(load * 100)}%: fine, but you lose the cool-running stability bonus above 78%.` };
+      return { load, color: 'var(--success)', hint: `Running cool (${Math.round(load * 100)}% of power): +8% training stability. Room for more GPUs.` };
+    }
+
     function renderTab() {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === state.activeTab));
       const container = document.getElementById('tab-content');
@@ -4961,6 +4975,65 @@
 
       if (state.activeTab === 'hardware') {
         const visible = HARDWARE_ITEMS.filter(h => h.stage <= state.stage && (state.stage === 1 || h.stage >= 2));
+        const gpus = visible.filter(h => h.tf > 0);
+        const infra = visible.filter(h => !(h.tf > 0));
+        const chip = (text, color) => `<span class="text-[11px] font-mono px-1.5 py-0.5 rounded" style="background:var(--secondary); color:${color || 'var(--foreground)'};">${text}</span>`;
+        const spaceUsed = state.stage === 1 ? cs.roomSlotsUsed : cs.rackUsed;
+        const spaceCap = state.stage === 1 ? cs.roomSlotsCap : cs.rackCap;
+        const spaceWord = state.stage === 1 ? 'room slots' : 'rack slots';
+        const infraChips = (item) => {
+          const c = [];
+          if (item.slotCap) c.push(chip(`+${item.slotCap} GPU slots`, 'var(--success)'));
+          if (item.rackCap) c.push(chip(`+${item.rackCap} rack slots`, 'var(--success)'));
+          if (item.kwCap) c.push(chip(`+${fmtNum(item.kwCap)} kW power${item.id === 'breaker_240' ? '' : ' & cooling'}`, 'var(--info)'));
+          if (item.mfuBoost) c.push(chip(`+${Math.round(item.mfuBoost * 100)}% speed for every GPU`, 'var(--primary)'));
+          if (item.stabBonus) c.push(chip(`+${Math.round(item.stabBonus * 100)}% run stability`, 'var(--primary)'));
+          if (item.rentAdd) c.push(chip(`+${fmtCash(item.rentAdd)}/mo rent`, 'var(--error)'));
+          if (item.burn) c.push(chip(`-${fmtCash(item.burn)}/s upkeep`, 'var(--error)'));
+          return c.join(' ');
+        };
+        const card = (item) => {
+          const owned = state.ownedHw[item.id] || 0;
+          const cost = getHardwareCost(item, activeBrand.id);
+          const stats = getHardwareUnitStats(item, activeBrand.id);
+          const lockedTech = item.reqTech && !state.techs[item.reqTech];
+          const noSlot = item.slots && cs.roomSlotsUsed + item.slots > cs.roomSlotsCap;
+          const noRack = item.racks && cs.rackUsed + item.racks > cs.rackCap;
+          const maxed = owned >= item.max;
+          const disabled = lockedTech || noSlot || noRack || maxed || state.cash < cost;
+          const isGpu = item.tf > 0;
+          const displayName = item.brandable ? `${activeBrand.name} ${item.name}` : item.name;
+          const overPower = isGpu && state.stage < 3 && cs.powerUsedKW + stats.kw > cs.powerCapKW;
+          const chips = isGpu
+            ? [chip(`+${fmtFlops(stats.tf)} compute`, 'var(--success)'),
+               chip(`${item.slots || item.racks || 0} ${item.racks ? 'rack' : 'slot'}${(item.slots || item.racks) === 1 ? '' : 's'}`),
+               chip(`${stats.kw.toFixed(stats.kw < 10 ? 2 : 0)} kW`, overPower ? 'var(--error)' : 'var(--info)'),
+               chip(`-${fmtCash(stats.burn)}/s`, 'var(--error)')].join(' ')
+            : infraChips(item);
+          return `
+            <div class="subpanel p-2.5 flex items-center justify-between gap-2">
+              <div class="min-w-0 space-y-1">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-sm font-semibold truncate">${displayName}</span>
+                  <span class="text-xs font-mono px-1.5 py-0.5 rounded bg-[var(--secondary)] shrink-0">${owned}/${item.max}</span>
+                </div>
+                <div class="flex flex-wrap gap-1">${chips}</div>
+                ${item.brandable ? formatBrandBreakdown(state.ownedHwByBrand[item.id]) : ''}
+                ${lockedTech ? `<div class="text-xs" style="color: var(--warning);">Requires Research: ${techNameById(item.reqTech)}</div>` : ''}
+                ${noSlot ? `<div class="text-xs" style="color: var(--error);">No room: buy Wire Racks & Spare Room below, or sell old gear</div>` : ''}
+                ${noRack ? `<div class="text-xs" style="color: var(--error);">No rack slots: buy a Substation & Cooling Bay below, or sell old racks</div>` : ''}
+                ${!noSlot && !noRack && overPower ? `<div class="text-xs" style="color: var(--warning);">Over your power limit: every GPU would slow down. Add power & cooling first.</div>` : ''}
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                ${item.brandable && owned > 0 ? `<button class="btn text-xs px-2" title="Sell 1 unit for 50% salvage & free its slot" onclick="sellHardware('${item.id}')">Sell</button>` : ''}
+                <button class="btn btn-primary font-mono tabular" ${disabled ? 'disabled' : ''} onclick="buyHardware('${item.id}')">
+                  ${maxed ? 'MAX' : fmtCash(cost)}
+                </button>
+              </div>
+            </div>
+          `;
+        };
+        const hw = getHardwareHealth(cs);
         container.innerHTML = `
           ${renderBrandSelectorHTML()}
           ${state.stage >= 2 && !state.kernelStrategy ? `
@@ -4972,50 +5045,31 @@
               </div>
             </div>
           ` : ''}
-          <div class="subpanel p-2 flex flex-wrap justify-between gap-2 text-xs">
-            <span>Power: <strong id="live-hw-pwr" class="font-mono tabular">${cs.powerUsedKW.toFixed(1)}/${cs.powerCapKW.toFixed(0)} kW</strong></span>
-            ${state.stage === 1
-              ? `<span>Room Slots: <strong id="live-hw-slots" class="font-mono tabular">${cs.roomSlotsUsed}/${cs.roomSlotsCap}</strong></span>`
-              : `<span>Racks: <strong id="live-hw-racks" class="font-mono tabular">${cs.rackUsed}/${cs.rackCap}</strong></span>`}
-            <span>Burn: <strong id="live-hw-burn" class="font-mono tabular" style="color: var(--error);">-${fmtCash(cs.burn)}/s</strong></span>
+          ${state.stage < 3 ? `
+          <div class="subpanel p-2.5 space-y-2 text-xs">
+            <div>
+              <div class="flex justify-between"><span class="font-semibold">Space</span><span id="live-hw-space" class="font-mono tabular">${spaceUsed}/${spaceCap} ${spaceWord}</span></div>
+              <div class="progress-track mt-0.5"><div id="live-hw-space-bar" class="progress-fill" style="width:${clamp(spaceUsed / Math.max(1, spaceCap) * 100, 0, 100)}%; background:${spaceUsed >= spaceCap ? 'var(--error)' : 'var(--primary)'};"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between"><span class="font-semibold">Power &amp; cooling</span><span id="live-hw-pwr" class="font-mono tabular">${cs.powerUsedKW.toFixed(1)}/${cs.powerCapKW.toFixed(0)} kW</span></div>
+              <div class="progress-track mt-0.5"><div id="live-hw-pwr-bar" class="progress-fill" style="width:${clamp(hw.load * 100, 0, 100)}%; background:${hw.color};"></div></div>
+            </div>
+            <div id="live-hw-hint" class="leading-snug" style="color:${hw.color};">${hw.hint}</div>
+            <div class="flex justify-between text-[var(--muted-foreground)]"><span>Total compute: <strong class="font-mono text-[var(--foreground)]">${fmtFlops(cs.effectiveTF)}</strong></span><span>Burn: <strong id="live-hw-burn" class="font-mono tabular" style="color: var(--error);">-${fmtCash(cs.burn)}/s</strong></span></div>
+          </div>` : `
+          <div class="subpanel p-2 flex justify-between text-xs"><span>Total compute: <strong class="font-mono">${fmtFlops(cs.effectiveTF)}</strong></span><span>Burn: <strong id="live-hw-burn" class="font-mono tabular" style="color: var(--error);">-${fmtCash(cs.burn)}/s</strong></span></div>`}
+          <div class="space-y-1.5">
+            <div class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">GPUs: more compute</div>
+            <div class="text-xs text-[var(--muted-foreground)] leading-snug">Compute makes smarter models and finishes contracts and experiments faster. Each GPU takes ${state.stage === 1 ? 'room slots' : 'rack slots'} and draws power.</div>
+            ${gpus.map(card).join('')}
           </div>
-          <div class="space-y-2">
-            ${visible.map(item => {
-              const owned = state.ownedHw[item.id] || 0;
-              const cost = getHardwareCost(item, activeBrand.id);
-              const stats = getHardwareUnitStats(item, activeBrand.id);
-              const lockedTech = item.reqTech && !state.techs[item.reqTech];
-              const noSlot = item.slots && cs.roomSlotsUsed + item.slots > cs.roomSlotsCap;
-              const noRack = item.racks && cs.rackUsed + item.racks > cs.rackCap;
-              const maxed = owned >= item.max;
-              const disabled = lockedTech || noSlot || noRack || maxed || state.cash < cost;
-              const displayName = item.brandable ? `${activeBrand.name} ${item.name}` : item.name;
-              const statLine = item.brandable
-                ? `+${fmtFlops(stats.tf)} · ${stats.kw.toFixed(stats.kw < 10 ? 2 : 0)} kW · ${item.slots ? `${item.slots} Slot · ` : ''}-${fmtCash(stats.burn)}/s`
-                : item.desc;
-              return `
-                <div class="subpanel p-2.5 flex items-center justify-between gap-2">
-                  <div class="min-w-0">
-                    <div class="flex items-center gap-1.5">
-                      <span class="text-sm font-semibold truncate">${displayName}</span>
-                      <span class="text-xs font-mono px-1.5 py-0.5 rounded bg-[var(--secondary)] shrink-0">${owned}/${item.max}</span>
-                    </div>
-                    <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${statLine}</div>
-                    ${item.brandable ? formatBrandBreakdown(state.ownedHwByBrand[item.id]) : ''}
-                    ${lockedTech ? `<div class="text-xs mt-0.5" style="color: var(--warning);">Requires Research: ${techNameById(item.reqTech)}</div>` : ''}
-                    ${noSlot ? `<div class="text-xs mt-0.5" style="color: var(--error);">Room Full — Sell old gear or expand Space</div>` : ''}
-                    ${noRack ? `<div class="text-xs mt-0.5" style="color: var(--error);">No Rack Slots — Sell Gen-1 or expand Substation</div>` : ''}
-                  </div>
-                  <div class="flex items-center gap-1 shrink-0">
-                    ${item.brandable && owned > 0 ? `<button class="btn text-xs px-2" title="Sell 1 unit for 50% salvage & free slot" onclick="sellHardware('${item.id}')">Sell</button>` : ''}
-                    <button class="btn btn-primary font-mono tabular" ${disabled ? 'disabled' : ''} onclick="buyHardware('${item.id}')">
-                      ${maxed ? 'MAX' : fmtCash(cost)}
-                    </button>
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
+          ${infra.length ? `
+          <div class="space-y-1.5 pt-1">
+            <div class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">${state.stage === 1 ? 'Room, power & cooling' : 'Space, power & network'}: no compute, but your GPUs need it</div>
+            <div class="text-xs text-[var(--muted-foreground)] leading-snug">More space lets you fit more GPUs. More power &amp; cooling keeps them at full speed: over the limit, everything slows down; under ~78% load, training runs are more stable.</div>
+            ${infra.map(card).join('')}
+          </div>` : ''}
         `;
       } else if (state.activeTab === 'contracts') {
         const rev = getRevenueRate();
@@ -5315,6 +5369,9 @@
 
       if (state.activeTab === 'hardware') {
         const pEl = document.getElementById('live-hw-pwr'); if (pEl) pEl.textContent = `${cs.powerUsedKW.toFixed(1)}/${cs.powerCapKW.toFixed(0)} kW`;
+        const hwH = getHardwareHealth(cs);
+        const pBar = document.getElementById('live-hw-pwr-bar'); if (pBar) { pBar.style.width = `${clamp(hwH.load * 100, 0, 100)}%`; pBar.style.background = hwH.color; }
+        const hEl = document.getElementById('live-hw-hint'); if (hEl) { hEl.textContent = hwH.hint; hEl.style.color = hwH.color; }
         const bEl = document.getElementById('live-hw-burn'); if (bEl) bEl.textContent = `-${fmtCash(cs.burn)}/s`;
         container.querySelectorAll('button[onclick^="buyHardware"]').forEach(btn => {
           const m = btn.getAttribute('onclick').match(/'([^']+)'/);
