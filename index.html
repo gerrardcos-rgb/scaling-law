@@ -296,7 +296,7 @@
         </div>
 
         <!-- GPU POOL: WHO IS USING YOUR COMPUTE -->
-        <div class="panel px-3 py-2 space-y-1.5">
+        <div id="pool-panel" class="panel px-3 py-2 space-y-1.5">
           <div class="flex items-center justify-between gap-2 text-xs">
             <span class="font-bold uppercase tracking-wider text-[var(--muted-foreground)]">GPU Pool</span>
             <span id="pool-summary" class="font-mono tabular text-[var(--muted-foreground)] truncate"></span>
@@ -350,7 +350,7 @@
 
             <!-- STAGE 2/3 GDT-STYLE ALLOCATION SLIDERS -->
             <!-- RUN SIZE: SHARE OF THE GPU POOL THIS RUN RESERVES (ALL STAGES) -->
-            <div class="space-y-0.5 text-xs">
+            <div id="run-size-block" class="space-y-0.5 text-xs">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[var(--muted-foreground)]">Run size (bigger = smarter, fewer free GPUs)</span>
                 <span id="lbl-compute-split" class="font-mono tabular font-semibold whitespace-nowrap">50% of GPUs</span>
@@ -403,12 +403,12 @@
 
             <div id="ds-hint" class="text-xs leading-snug text-[var(--muted-foreground)]"></div>
 
-            <label class="block text-xs text-[var(--muted-foreground)]">
+            <label id="model-name-block" class="block text-xs text-[var(--muted-foreground)]">
               Model name (you can change it again at launch)
               <input id="inp-model-name" type="text" maxlength="24"
                      class="mt-0.5 w-full rounded-md px-2 py-1 text-xs font-bold font-mono bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
             </label>
-            <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] cursor-pointer" title="Skips the launch screen and releases quietly. You still see the reveal when you climb the Arena.">
+            <label id="auto-release-block" class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] cursor-pointer" title="Skips the launch screen and releases quietly. You still see the reveal when you climb the Arena.">
               <input id="chk-auto-release" type="checkbox" class="accent-[var(--primary)]" />
               Auto-release quietly (skip launch day unless you climb the Arena)
             </label>
@@ -470,7 +470,7 @@
         <div id="tab-strip" class="p-1.5 border-b border-[var(--card-border)] flex items-center gap-1 overflow-x-auto scroll-thin">
           <button class="tab-btn active" data-tab="hardware">Hardware</button>
           <button class="tab-btn" data-tab="contracts">Contracts</button>
-          <button class="tab-btn" data-tab="research">Research</button>
+          <button class="tab-btn" data-tab="research" id="tab-btn-research">Research</button>
           <button class="tab-btn hidden" data-tab="staff" id="tab-btn-staff">Talent</button>
           <button class="tab-btn hidden" data-tab="global" id="tab-btn-global">Globe</button>
         </div>
@@ -786,7 +786,7 @@
         labName: '',
         stage: 1,
         viewMode: 'hq',
-        activeTab: 'hardware',
+        activeTab: 'contracts',
         selectedBrand: 'nvidio',
         charter: null,        // 'closed' | 'open' | 'safety' (Stage 2+ irreversible choice)
         kernelStrategy: null, // 'cuda' | 'open_kernel' (Stage 2+ irreversible choice)
@@ -865,6 +865,8 @@
         rivalModels: null, // created lazily by ensureRivalModels()
         arenaStageStart: null, // when this stage's Arena clock started
         autoRelease: false,    // skip launch day unless you climb the Arena
+        disclosed: {},         // which panels have been revealed to a new player
+        founder: 'hacker',     // replays: who founded the lab this run
         keynoteSurge: 0,
 
         hqBubble: null,
@@ -979,6 +981,33 @@
       return p;
     }
 
+    // ---------- FOUNDERS: EACH REPLAY STARTS AS A DIFFERENT KIND OF FOUNDER ----------
+    const FOUNDERS = {
+      hacker:     { name: 'The Hacker', blurb: 'The classic start. No bonuses, no catches.', perks: [] },
+      researcher: { name: 'The Researcher', blurb: 'Lives on arXiv.', perks: ['+30% RP', 'Starts with BatchNorm researched', 'Contracts pay 20% less'], rp: 1.3, pay: 0.8 },
+      seller:     { name: 'The Salesperson', blurb: 'Could sell GPUs to Nvidio.', perks: ['Contracts pay 30% more', 'Every recurring client starts at 1 star', '-15% RP'], rp: 0.85, pay: 1.3 },
+      builder:    { name: 'The Hardware Nerd', blurb: 'Builds rigs from spare parts.', perks: ['Hardware costs 20% less', '+1 kW in the bedroom', 'Starts with a second GPU', 'Experiments are 8% less likely to work'], hw: 0.8, kw: 1, exp: -0.08 },
+      showrunner: { name: 'The Showrunner', blurb: 'Born for the keynote stage.', perks: ['+12% keynote odds', 'Launch bonuses +25%', '-10% RP'], rp: 0.9, keynote: 0.12, launch: 1.25 }
+    };
+    function getFounder() { return FOUNDERS[state.founder] || FOUNDERS.hacker; }
+    function openFounderPicker(onDone) {
+      showModal({
+        kicker: `NEW RUN · PRESTIGE LV.${state.prestige}`,
+        title: 'Who founds the lab this time?',
+        body: 'Each founder plays differently. Pick one for this run.',
+        customHTML: `<div class="space-y-1.5 text-sm">${Object.values(FOUNDERS).map(f => `<div><strong>${f.name}.</strong> <span class="text-[var(--muted-foreground)]">${f.blurb}${f.perks.length ? ' ' + f.perks.join(' · ') + '.' : ''}</span></div>`).join('')}</div>`,
+        actions: Object.entries(FOUNDERS).map(([id, f]) => ({ label: f.name, style: id === 'hacker' ? '' : 'btn-primary', fn: () => { applyFounder(id); closeModal(); onDone && onDone(); } }))
+      });
+    }
+    function applyFounder(id) {
+      state.founder = id;
+      if (id === 'researcher') state.techs.batchnorm = true;
+      if (id === 'builder') { state.ownedHw.gpu_1080 = (state.ownedHw.gpu_1080 || 0) + 1; if (state.ownedHwByBrand.gpu_1080) state.ownedHwByBrand.gpu_1080.nvidio = (state.ownedHwByBrand.gpu_1080.nvidio || 0) + 1; }
+      if (id === 'seller') { state.clientRep = state.clientRep || {}; for (const k of Object.keys(STORY_CLIENTS)) state.clientRep[k] = Math.max(1, state.clientRep[k] || 0); }
+      addLog(`${getFounder().name} founded ${getLabName()}.`, 'good');
+      renderAll();
+    }
+
     function getHardwareCost(item, brandId = null) {
       const owned = state.ownedHw[item.id] || 0;
       let cost = item.baseCost * Math.pow(item.mult, owned);
@@ -990,6 +1019,7 @@
       } else if (state.activeShock && state.activeShock.hwPriceMult) {
         cost *= state.activeShock.hwPriceMult;
       }
+      cost *= getFounder().hw || 1;
       return Math.round(cost);
     }
 
@@ -1039,7 +1069,7 @@
     function getComputeStats() {
       let rawTF = 0;
       let powerUsedKW = 0.25;
-      let powerCapKW = state.stage === 1 ? 1.8 : 650;
+      let powerCapKW = state.stage === 1 ? 1.8 + (getFounder().kw || 0) : 650;
       let roomSlotsUsed = 0;
       let roomSlotsCap = 6;
       let rackUsed = 0;
@@ -1200,7 +1230,7 @@
 
     function getRPRate() {
       const cs = getComputeStats();
-      let base = (0.28 + Math.pow(Math.max(1, cs.effectiveTF), 0.22) * 0.28) * cs.brandRpMult;
+      let base = (0.28 + Math.pow(Math.max(1, cs.effectiveTF), 0.22) * 0.28) * cs.brandRpMult * (getFounder().rp || 1);
       const ch = getCharter();
       if (ch) base *= ch.rpMult;
       if (state.ownedHw.workstation) base *= (1 + state.ownedHw.workstation * 0.10);
@@ -1562,7 +1592,7 @@
       const dur = k.dur * stageDur * (0.85 + Math.random() * 0.3);
       const effTF = Math.max(1, getComputeStats().effectiveTF);
       const repMult = family ? clamp(1 + getClientRep(family) * 0.06, 0.85, 1.35) : 1;
-      const pay = Math.round(contractRate(reqIQ, share) * k.payMult * repMult * dur);
+      const pay = Math.round(contractRate(reqIQ, share) * k.payMult * repMult * dur * (getFounder().pay || 1));
       const rp = Math.max(5, Math.round(getRPRate() * dur * 0.5 * (share / 0.30)));
       state.offerSeq = (state.offerSeq || 0) + 1;
       return { id: `k${state.offerSeq}`, kind: kindKey, client, job, domain, family, reqIQ, share, work: dur * share * effTF, pay, rp,
@@ -2296,7 +2326,7 @@
     function getExpChance(techId, approachKey) {
       const a = EXPERIMENT_APPROACHES[approachKey];
       const fails = (state.expFails && state.expFails[techId]) || 0;
-      return clamp(a.chance + fails * 0.12 + (state.teamRoles.ml_res || 0) * 0.01, 0.05, 0.97);
+      return clamp(a.chance + fails * 0.12 + (state.teamRoles.ml_res || 0) * 0.01 + (getFounder().exp || 0), 0.05, 0.97);
     }
     function canStartExperiment(tech, mode, approach) {
       if (!tech || !mode || !approach || state.techs[tech.id] || isExperimentRunning(tech.id)) return false;
@@ -2878,7 +2908,7 @@
     function getArenaFrontier() {
       if (state.arenaStageStart === null || state.arenaStageStart === undefined) state.arenaStageStart = state.simTime || 0;
       const t = Math.max(0, (state.simTime || 0) - state.arenaStageStart);
-      const cfg = state.stage === 1 ? { base: 24, dbl: 540, cap: 270 } : (state.stage === 2 ? { base: 320, dbl: 1500, cap: 9000 } : { base: 3200, dbl: 1800, cap: 1e6 });
+      const cfg = state.stage === 1 ? { base: 30, dbl: 480, cap: 250 } : (state.stage === 2 ? { base: 320, dbl: 900, cap: 3000 } : { base: 3200, dbl: 1800, cap: 1e6 });
       return Math.max(state.industrySotaIQ || 10, Math.min(cfg.cap, cfg.base * Math.pow(2, t / cfg.dbl)));
     }
 
@@ -2983,6 +3013,7 @@
       if (state.stage >= 2 && state.safety < 55) p *= 0.60;
       p += ((ctx.tr.har || 30) - 30) * 0.004; // harness & product polish makes live demos smoother
       if (state.staff.tomas) p += 0.06;
+      p += getFounder().keynote || 0;
       return clamp(p, 0.05, 0.95);
     }
 
@@ -3231,7 +3262,7 @@
         const leapMult = ctx.isBreakthrough ? 1.75 : 1.0;
         const keynoteMult = { landed: 1.40, recovered: 1.50, backup: 1.15, video: 1.0 }[ko] || 1.0;
         const playCashMult = play === 'keynote' ? keynoteMult : (play === 'open' ? 0.62 : 1.0);
-        launchCash = Math.round((state.stage === 1 ? ctx.finalIQ * 75 : getRevenueRate() * (ctx.avgNorm >= 0.72 ? 7 : 4.5)) * leapMult * playCashMult);
+        launchCash = Math.round((state.stage === 1 ? ctx.finalIQ * 75 : getRevenueRate() * (ctx.avgNorm >= 0.72 ? 7 : 4.5)) * leapMult * playCashMult * (getFounder().launch || 1));
         bonusRP = Math.round((14 + Math.pow(ctx.finalIQ, 0.52) * 2.5) * leapMult) + (play === 'open' ? (state.stage === 1 ? 35 : (state.stage === 2 ? 420 : 2800)) : 0);
         state.cash += launchCash; state.totalEarned += launchCash; state.rp += bonusRP;
 
@@ -3884,7 +3915,7 @@
         actions: [{
           label: `Play Again (+10% Prestige Algo Insight · Lv.${state.prestige + 1})`,
           style: e.color,
-          fn: () => { const keepName = state.labName; state = createInitialState(state.prestige + 1); state.labName = keepName; closeModal(); resetUIAfterNewRun(); renderAll(); }
+          fn: () => { const keepName = state.labName; state = createInitialState(state.prestige + 1); state.labName = keepName; closeModal(); resetUIAfterNewRun(); renderAll(); setTimeout(() => openFounderPicker(), 50); }
         }]
       });
     }
@@ -4553,10 +4584,37 @@
       ctx.beginPath(); ctx.moveTo(x, y - h); ctx.lineTo(x + w, y - h - w * 0.5); ctx.lineTo(x + w, y - w * 0.5); ctx.lineTo(x, y); ctx.closePath(); ctx.fillStyle = rightCol; ctx.fill();
     }
 
+    // Each GPU's light shows what it's doing right now: training, contracts, experiments or serving customers.
+    function poolJobColor(i, n, p) {
+      const u = getPoolUsage();
+      const f = (i + 0.5) / Math.max(1, n);
+      if (f < u.train) return p.accent;
+      if (f < u.train + u.jobs) return '#f59e0b';
+      if (f < u.train + u.jobs + u.exps) return '#a855f7';
+      return p.success;
+    }
+    // Floor glows warm as you approach the power limit, and pulses red when throttled.
+    function drawHeatGlow(ctx, cx, cy, rx, ry, now) {
+      if (state.stage >= 3) return;
+      const cs = getComputeStats();
+      const load = cs.powerUsedKW / Math.max(0.1, cs.powerCapKW);
+      if (load < 0.78) return;
+      const hot = load > 1.0;
+      const a = hot ? 0.16 + 0.10 * (0.5 + 0.5 * Math.sin(now * 0.008)) : 0.06 + (load - 0.78) * 0.4;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + rx, cy - ry); ctx.lineTo(cx, cy - ry * 2); ctx.lineTo(cx - rx, cy - ry); ctx.closePath();
+      ctx.fillStyle = hot ? `rgba(239,68,68,${a.toFixed(3)})` : `rgba(245,158,11,${a.toFixed(3)})`; ctx.fill();
+    }
+    function drawRoomLegend(ctx, x, y, p) {
+      const items = [['Training', p.accent], ['Contracts', '#f59e0b'], ['Experiments', '#a855f7'], ['Serving', p.success]];
+      ctx.font = 'bold 9px sans-serif';
+      items.forEach(([label, col], i) => { ctx.fillStyle = col; ctx.fillRect(x, y + i * 12, 7, 7); ctx.fillStyle = p.muted; ctx.fillText(label, x + 11, y + 7 + i * 12); });
+    }
+
     function drawBedroomScene(ctx, w, h, p, now) {
       const cx = w * 0.5, cy = h * 0.82, rx = Math.min(w * 0.36, 198), ry = rx * 0.5;
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + rx, cy - ry); ctx.lineTo(cx, cy - ry * 2); ctx.lineTo(cx - rx, cy - ry); ctx.closePath(); ctx.fillStyle = p.floor; ctx.fill(); ctx.strokeStyle = p.floorLine; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.beginPath(); ctx.moveTo(cx, cy - 22); ctx.lineTo(cx + 76, cy - 60); ctx.lineTo(cx, cy - 98); ctx.lineTo(cx - 76, cy - 60); ctx.closePath(); ctx.fillStyle = p.rug; ctx.fill();
+      drawHeatGlow(ctx, cx, cy, rx, ry, now);
 
       const wh = 104;
       ctx.beginPath(); ctx.moveTo(cx - rx, cy - ry); ctx.lineTo(cx, cy - ry * 2); ctx.lineTo(cx, cy - ry * 2 - wh); ctx.lineTo(cx - rx, cy - ry - wh); ctx.closePath(); ctx.fillStyle = p.wallL; ctx.fill();
@@ -4565,8 +4623,14 @@
       ctx.fillStyle = p.light ? '#bae6fd' : '#1d3557';
       ctx.beginPath(); ctx.moveTo(cx - rx * 0.72, cy - ry * 1.28 - 34); ctx.lineTo(cx - rx * 0.28, cy - ry * 1.72 - 34); ctx.lineTo(cx - rx * 0.28, cy - ry * 1.72 - 82); ctx.lineTo(cx - rx * 0.72, cy - ry * 1.28 - 82); ctx.closePath(); ctx.fill();
 
-      drawIsoBox(ctx, cx - 86, cy - 104, 48, 30, 14, '#60a5fa', '#2563eb', '#3b82f6');
-      drawIsoBox(ctx, cx - 102, cy - 120, 16, 22, 7, '#f8fafc', '#cbd5e1', '#e2e8f0');
+      if (state.ownedHw.room_shelf) {
+        // The bed is gone: a wire shelf full of blinking cards took its place
+        drawIsoBox(ctx, cx - 92, cy - 104, 52, 26, 34, '#94a3b8', '#475569', '#64748b');
+        for (let k = 0; k < 6; k++) { ctx.fillStyle = poolJobColor(k, 6, p); if (Math.sin(now * 0.01 + k) > -0.4) ctx.fillRect(cx - 86 + k * 7, cy - 128 - k * 3.5, 4, 3); }
+      } else {
+        drawIsoBox(ctx, cx - 86, cy - 104, 48, 30, 14, '#60a5fa', '#2563eb', '#3b82f6');
+        drawIsoBox(ctx, cx - 102, cy - 120, 16, 22, 7, '#f8fafc', '#cbd5e1', '#e2e8f0');
+      }
       drawIsoBox(ctx, cx + 62, cy - 124, 24, 12, 46, '#b88b5a', '#7c5530', '#96683c');
 
       if (state.ownedHw.ac_unit) drawIsoBox(ctx, cx - rx * 0.48, cy - ry * 1.52 - 30, 24, 14, 16, '#e2e8f0', '#94a3b8', '#cbd5e1');
@@ -4592,15 +4656,26 @@
       addV('workstation', 2, true);
       addV('gpu_3090', 3, true);
 
-      for (let i = 0; i < Math.min(18, rigVisuals.length); i++) {
+      const shown = Math.min(18, rigVisuals.length);
+      for (let i = 0; i < shown; i++) {
         const col = i % 6, row = Math.floor(i / 6);
         const bx = cx - 88 + col * 32 + row * 16, by = cy - 30 + col * 10 - row * 18;
         const rv = rigVisuals[i];
         ctx.strokeStyle = p.floorLine; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(cx, cy - 76); ctx.stroke();
         drawIsoBox(ctx, bx, by, 16, 14, rv.tall ? 24 : 15, rv.tall ? '#475569' : '#64748b', '#1e293b', '#334155');
-        ctx.fillStyle = Math.sin(now * 0.009 + i * 1.3) > -0.35 ? rv.col : '#475569';
-        ctx.fillRect(bx + 3, by - (rv.tall ? 20 : 12), 5, 4);
+        ctx.fillStyle = rv.col; ctx.fillRect(bx + 3, by - (rv.tall ? 20 : 12), 3, 3);
+        ctx.fillStyle = Math.sin(now * 0.009 + i * 1.3) > -0.35 ? poolJobColor(i + 1, shown + 1, p) : '#475569';
+        ctx.fillRect(bx + 8, by - (rv.tall ? 22 : 14), 5, 4);
       }
+      // The desk rig's light follows the pool too
+      ctx.fillStyle = poolJobColor(0, shown + 1, p); ctx.fillRect(cx + 35, cy - 116, 6, 3);
+      // Trophies: an Arena #1 cup and a shipped-models shelf
+      if (state.modelsShipped > 0 && playerArenaRank() === 1) {
+        drawIsoBox(ctx, cx + 66, cy - 172, 8, 8, 10, '#fde047', '#ca8a04', '#eab308');
+        ctx.fillStyle = '#facc15'; ctx.font = 'bold 9px sans-serif'; ctx.fillText('#1', cx + 64, cy - 186);
+      }
+      for (let k = 0; k < Math.min(6, state.modelsShipped); k++) drawIsoBox(ctx, cx + 64 + (k % 3) * 6, cy - 128 - Math.floor(k / 3) * 10 - (k % 3) * 3, 4, 3, 6, '#e2e8f0', '#94a3b8', '#cbd5e1');
+      drawRoomLegend(ctx, 12, 12, p);
       if (state.techs.transformers) {
         ctx.fillStyle = '#ffffff'; ctx.fillRect(cx + 18, cy - ry * 1.78 - 70, 42, 28);
         ctx.fillStyle = p.accent; ctx.font = 'bold 9px sans-serif'; ctx.fillText('ATTN', cx + 26, cy - ry * 1.78 - 53);
@@ -4611,6 +4686,8 @@
       const cx = w * 0.5, cy = h * 0.88, rx = Math.min(w * 0.44, 255), ry = rx * 0.45;
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + rx, cy - ry); ctx.lineTo(cx, cy - ry * 2); ctx.lineTo(cx - rx, cy - ry); ctx.closePath(); ctx.fillStyle = p.floor; ctx.fill(); ctx.strokeStyle = p.floorLine; ctx.lineWidth = 1.5; ctx.stroke();
 
+      drawHeatGlow(ctx, cx, cy, rx, ry, now);
+      drawRoomLegend(ctx, 12, 12, p);
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, cy - ry * 2); ctx.strokeStyle = p.accent; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = p.muted; ctx.font = 'bold 11px sans-serif';
       ctx.fillText(`HEAD OFFICE · ${getUsedDesks()}/${state.deskCap} DESKS`, cx - rx * 0.86, cy - ry * 1.72);
@@ -4648,8 +4725,9 @@
         const sx = cx + 26 + col * 24 + row * 14, sy = cy - 30 - row * 26 - col * 8;
         const r = racks[i];
         drawIsoBox(ctx, sx, sy, 13, 12, r.h, r.cap, p.rack, '#1e293b');
-        ctx.fillStyle = Math.sin(now * 0.012 + i * 0.9) > -0.2 ? r.col : '#475569';
-        ctx.fillRect(sx + 2, sy - r.h + 5, 7, 3);
+        const jobCol = poolJobColor(i, Math.min(24, racks.length), p);
+        ctx.fillStyle = r.col; ctx.fillRect(sx + 2, sy - r.h + 5, 7, 3);
+        ctx.fillStyle = Math.sin(now * 0.012 + i * 0.9) > -0.2 ? jobCol : '#475569';
         ctx.fillRect(sx + 2, sy - r.h + 12, 7, 3);
         ctx.fillRect(sx + 2, sy - r.h + 19, 7, 3);
       }
@@ -4968,7 +5046,15 @@
       } else ms.classList.add('hidden');
 
       // Training Gamble Preview (Shows real cost, Engineering Stability %, Data Wall & Wrapper Warning!)
-      document.getElementById('stage1-train-controls').classList.toggle('hidden', state.stage !== 1);
+      const dz = getDisclosure();
+      document.getElementById('stage1-train-controls').classList.toggle('hidden', state.stage !== 1 || !dz.trainOpts);
+      document.getElementById('run-size-block').classList.toggle('hidden', !dz.trainOpts);
+      document.getElementById('model-name-block').classList.toggle('hidden', !dz.trainOpts);
+      document.getElementById('auto-release-block').classList.toggle('hidden', !dz.trainOpts || state.modelsShipped === 0);
+      document.getElementById('pool-panel').classList.toggle('hidden', !dz.pool);
+      document.getElementById('tab-btn-research').classList.toggle('hidden', !dz.research);
+      if (!dz.research && state.activeTab === 'research') state.activeTab = 'contracts';
+      announceDisclosure(dz);
       document.getElementById('stage2-train-controls').classList.toggle('hidden', state.stage === 1);
       const nextIQ = estimateNextModelIQ();
       const nextTier = getIntelligenceTier(nextIQ);
@@ -5817,6 +5903,26 @@
       if (r) { globeRot.lon = r.lon; globeRot.lat = clamp(r.lat * 0.5, -35, 35); globeRot.autoSpin = false; }
       renderTab();
     }
+    // Show less at once: a new player starts with contracts and one training button. Panels appear as they matter.
+    function getDisclosure() {
+      const vet = (state.prestige || 0) > 0 || state.stage > 1;
+      return {
+        pool: vet || state.jobs.length > 0 || !!state.training || state.contractsCompleted > 0 || state.modelsShipped > 0,
+        trainOpts: vet || state.modelsShipped > 0,
+        research: vet || state.modelsShipped > 0 || state.experiments.length > 0 || !!state.firedEvents.sergei_paper
+      };
+    }
+    function announceDisclosure(dz) {
+      state.disclosed = state.disclosed || {};
+      const msgs = { pool: 'New: the GPU Pool shows who is using your compute.', trainOpts: 'New: pick an architecture, dataset and run size for your next model.', research: 'New: the Research tab is open. Experiments unlock better models.' };
+      for (const k of Object.keys(msgs)) {
+        if (dz[k] && !state.disclosed[k]) {
+          state.disclosed[k] = true;
+          if (!((state.prestige || 0) > 0 || state.stage > 1)) addLog(msgs[k], 'good');
+        }
+      }
+    }
+
     function renderAll() {
       renderHUD(); renderTab(); renderLogs();
       const ar = document.getElementById('chk-auto-release'); if (ar) ar.checked = !!state.autoRelease;
