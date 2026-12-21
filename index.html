@@ -131,6 +131,8 @@
         <div class="min-w-0">
           <div class="flex items-center gap-1.5 flex-wrap">
             <h1 class="text-sm font-bold tracking-tight">SCALING LAW</h1>
+            <button id="lab-name" class="text-xs font-bold px-1.5 py-0.5 rounded truncate max-w-[200px]" title="Rename your lab"
+                    style="background: var(--primary); color: var(--primary-foreground);">Your Lab</button>
             <span id="stage-badge" class="text-xs font-semibold px-1.5 py-0.5 rounded"
                   style="background: var(--secondary); color: var(--foreground);">Stage 1 · Bedroom</span>
             <span id="date-display" class="text-xs font-mono tabular text-[var(--muted-foreground)]">Jan 2016</span>
@@ -392,6 +394,12 @@
             </div>
 
             <div id="ds-hint" class="text-xs leading-snug text-[var(--muted-foreground)]"></div>
+
+            <label class="block text-xs text-[var(--muted-foreground)]">
+              Model name (you can change it again at launch)
+              <input id="inp-model-name" type="text" maxlength="24"
+                     class="mt-0.5 w-full rounded-md px-2 py-1 text-xs font-bold font-mono bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
+            </label>
 
             <div class="space-y-1 pt-0.5">
               <div class="flex items-center justify-between gap-2">
@@ -760,6 +768,7 @@
     function createInitialState(prestigeLevel = 0) {
       return {
         prestige: prestigeLevel,
+        labName: '',
         stage: 1,
         viewMode: 'hq',
         activeTab: 'hardware',
@@ -1711,6 +1720,82 @@
       addLog(`Signed an exclusive supply deal with ${b.name} for this era. Your hardware comes from them until the next stage.`, 'info');
     }
 
+    // ---------- NAMING: YOUR LAB & YOUR MODELS ----------
+    const LAB_NAME_IDEAS = ['Bedroom Neural', 'Garage Gradients', 'Basement Brains', 'Night Shift AI', 'Tiny Tensor Labs', 'Second Bedroom Research'];
+    function cleanName(raw, max) {
+      return String(raw || '').replace(/[<>"'`\\&]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+    }
+    function getLabName() { return state.labName || 'Your Lab'; }
+    function renderLabName() {
+      const el = document.getElementById('lab-name');
+      if (el) el.textContent = getLabName();
+    }
+    function suggestLabName(reason) {
+      const cur = state.labName;
+      if (!cur) return LAB_NAME_IDEAS[Math.floor(Math.random() * LAB_NAME_IDEAS.length)];
+      const base = cur.replace(/\s+(AI|Labs?|Global|Inc\.?)$/i, '');
+      if (reason === 'stage2') return `${base} AI`;
+      if (reason === 'stage3') return `${base} Global`;
+      return cur;
+    }
+    // reason: 'start' (new game), 'stage2', 'stage3' (new era), or 'rename' (clicked the name)
+    function openLabNameModal(reason) {
+      const intro = {
+        start: 'Every frontier lab started somewhere. Yours starts in a spare bedroom with one GPU. What is it called?',
+        stage2: "You're incorporating. Keep the name that got you here, or rebrand for the boardroom.",
+        stage3: 'You are going global. Keep your name, or pick one fit for a planet-scale lab.',
+        rename: 'Rename your lab. Rivals, the press and the Arena will use the new name.'
+      }[reason] || '';
+      const suggestion = suggestLabName(reason);
+      showModal({
+        kicker: reason === 'start' ? 'NEW LAB' : (reason === 'rename' ? 'RENAME YOUR LAB' : 'NEW ERA · YOUR LAB NAME'),
+        title: reason === 'start' ? 'Name your lab' : 'Keep or change your lab name?',
+        body: intro,
+        customHTML: `
+          <div class="subpanel p-3 space-y-1.5">
+            <input id="lab-name-input" type="text" maxlength="28" value="${cleanName(suggestion, 28)}"
+                   class="w-full rounded-md px-2.5 py-1.5 text-sm font-bold bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
+            <div class="text-xs text-[var(--muted-foreground)]">Up to 28 characters.${state.labName && reason !== 'start' ? ` Current name: ${state.labName}.` : ''}</div>
+          </div>`,
+        actions: [
+          { label: reason === 'start' ? 'Open the lab' : 'Use this name', style: 'btn-primary', fn: () => {
+            const el = document.getElementById('lab-name-input');
+            const name = cleanName(el && el.value, 28) || suggestion;
+            const old = state.labName;
+            state.labName = name;
+            closeModal();
+            renderLabName();
+            if (!old) addLog(`${name} is open for business.`, 'good');
+            else if (old !== name) addLog(`${old} is now ${name}.`, 'good');
+            saveGame(true);
+          }},
+          ...(state.labName && reason !== 'start' ? [{ label: `Keep "${state.labName}"`, style: '', fn: closeModal }] : [])
+        ]
+      });
+      setTimeout(() => { const el = document.getElementById('lab-name-input'); if (el) { el.focus(); el.select(); } }, 30);
+    }
+
+    // The next model's name: a suggestion you can overwrite in the training card before you start the run
+    let modelNameTouched = false;
+    function suggestModelName() {
+      const n = state.modelsShipped + 1;
+      if (state.stage === 1) {
+        const mt = document.getElementById('sel-model-type')?.value || 'classifier';
+        const pool = mt === 'llm' ? [`SparkLM-${n}B`, `GarageGPT-${n}`, `Proto-LLM ${n}.0`] : (mt === 'rnn' ? [`SeqRNN-${n}`, `EchoNet-${n}`, `Recall-${n}`] : [`VisionNet-${n}`, `ProtoNet-${n}`, `PixelMind-${n}`]);
+        return pool[n % pool.length];
+      }
+      const pool = state.stage === 2 ? [`Orion-${n}.0`, `Nova-${n} Pro`, `Vanguard-${n}`] : [`Omega-${n}`, `Helios-${n} Ultra`, `Singularity-${n}`];
+      return pool[n % pool.length];
+    }
+    function syncModelNameInput(force = false) {
+      const el = document.getElementById('inp-model-name');
+      if (!el) return;
+      if (force) modelNameTouched = false;
+      if (!modelNameTouched && document.activeElement !== el) el.value = suggestModelName();
+      el.disabled = !!state.training;
+      if (state.training) el.value = state.training.name;
+    }
+
     // ---------- PLAYER ACTIONS ----------
     function selectBrand(brandId) {
       const b = getBrand(brandId);
@@ -1971,13 +2056,9 @@
       state.cash -= cost;
       const dsProf = getDatasetProfile();
 
-      let modelLabel = `Model v${state.modelsShipped + 1}`;
-      if (state.stage === 1) {
-        const mt = document.getElementById('sel-model-type').value;
-        modelLabel = mt === 'llm' ? `Proto-LLM ${state.modelsShipped + 1}.0` : (mt === 'rnn' ? `SeqRNN-${state.modelsShipped + 1}` : `VisionNet-${state.modelsShipped + 1}`);
-      } else {
-        modelLabel = state.stage === 2 ? `Frontier-${state.modelsShipped + 1}` : `Omega-${state.modelsShipped + 1}`;
-      }
+      const nameEl = document.getElementById('inp-model-name');
+      const modelLabel = cleanName(nameEl && nameEl.value, 24) || suggestModelName();
+      modelNameTouched = false;
 
       const speedMult = getTrainingSpeedMult();
       const baseDur = getTrainingBaseDuration();
@@ -2032,7 +2113,7 @@
       });
       const pName = overridePlayer ? overridePlayer.name : (state.flagshipName || 'StarterNet-0');
       const pIQ = overridePlayer ? overridePlayer.iq : state.bestIQ;
-      rows.push({ isPlayer: true, lab: 'YOUR LAB', model: pName, iq: Math.round(pIQ), elo: iqToElo(pIQ), color: 'var(--primary)' });
+      rows.push({ isPlayer: true, lab: getLabName(), model: pName, iq: Math.round(pIQ), elo: iqToElo(pIQ), color: 'var(--primary)' });
       rows.sort((a, b) => b.elo - a.elo);
       rows.forEach((r, idx) => r.rank = idx + 1);
       return rows;
@@ -2109,12 +2190,8 @@
         ];
       }
 
-      const defaultNames = state.stage === 1
-        ? [`ProtoNet-${state.modelsShipped + 1}`, `SparkLM-${state.modelsShipped + 1}B`, `GarageGPT-${state.modelsShipped + 1}`]
-        : (state.stage === 2
-          ? [`Orion-${state.modelsShipped + 1}.0`, `Nova-${state.modelsShipped + 1} Pro`, `Vanguard-${state.modelsShipped + 1}`]
-          : [`Omega-${state.modelsShipped + 1}`, `Helios-${state.modelsShipped + 1} Ultra`, `Singularity-${state.modelsShipped + 1}`]);
-      const suggestedName = defaultNames[state.modelsShipped % defaultNames.length];
+      // The name you gave the run carries through to launch day, where you can still change it
+      const suggestedName = cleanName(tr.name, 24) || suggestModelName();
 
       pendingLaunchCtx = { tr, prevBestIQ, finalIQ, gainPct, isWrapperFlop, isBreakthrough, suiteName, scores, avgDisplay, avgNorm, suggestedName };
       openLaunchDayModal(pendingLaunchCtx);
@@ -2484,7 +2561,7 @@
 
       const inputEl = document.getElementById('launch-name-input');
       const rawName = (inputEl && inputEl.value ? inputEl.value.trim() : '') || ctx.suggestedName;
-      const modelName = rawName.replace(/[<>"'`\\&]/g, '').slice(0, 24) || ctx.suggestedName;
+      const modelName = cleanName(rawName, 24) || ctx.suggestedName;
       if (play === 'keynote') runKeynoteShow(ctx, modelName);
       else applyModelLaunch(ctx, modelName, play, null);
     }
@@ -2907,6 +2984,7 @@
       addLog(`Incorporated under the ${ch.name} Charter!`, 'good');
       saveGame(true);
       closeModal();
+      openLabNameModal('stage2');
     }
 
     function advanceStage() {
@@ -2965,7 +3043,7 @@
           title: 'The Global Race to Singularity Begins',
           body: 'Your single Data Center maxed out the city grid. Zoom out to the 3D Earth! Global campuses take real construction time—claim gigawatts and silicon wafers before 5 rivals beat you to ASI. (Speed reset to 1×.)',
           meta: ['+$14.0B Hyperscale War Chest · 1 Starter Nvidio Campus (US Midwest)', 'Unlocked: 3D Earth, Multi-Brand DC Construction Queues & Global Flashpoint Auctions'],
-          actions: [{ label: 'Open Global Earth View', style: 'btn-primary', fn: closeModal }]
+          actions: [{ label: 'Open Global Earth View', style: 'btn-primary', fn: () => { closeModal(); openLabNameModal('stage3'); } }]
         });
         addLog('STAGE 3: Entered Global Hyperscale Era! Plan DC construction timers carefully.', 'good');
       }
@@ -3277,7 +3355,7 @@
         actions: [{
           label: `Play Again (+10% Prestige Algo Insight · Lv.${state.prestige + 1})`,
           style: e.color,
-          fn: () => { state = createInitialState(state.prestige + 1); closeModal(); resetUIAfterNewRun(); renderAll(); }
+          fn: () => { const keepName = state.labName; state = createInitialState(state.prestige + 1); state.labName = keepName; closeModal(); resetUIAfterNewRun(); renderAll(); }
         }]
       });
     }
@@ -3294,6 +3372,9 @@
       const llmOpt = sel.querySelector('option[value="llm"]');
       if (llmOpt) llmOpt.remove();
       sel.value = 'classifier';
+      syncModelNameInput(true);
+      renderLabName();
+      if (!state.labName) setTimeout(() => { if (!state.labName && !isModalOpen()) openLabNameModal('start'); }, 0);
     }
 
     // ---------- PERSISTENT AUTOSAVE, OFFLINE PROGRESS & EXPORT/IMPORT ----------
@@ -4385,6 +4466,7 @@
       document.getElementById('rng-compute-split').disabled = !!state.training;
       renderPoolBar();
       renderThreatBanner();
+      syncModelNameInput();
 
       renderEraProgress();
       const tok = getTokenomics();
@@ -5161,6 +5243,8 @@
     ['rng-s-pre', 'rng-s-har', 'rng-s-saf'].forEach(id => document.getElementById(id).addEventListener('input', syncAllocSliders));
     document.getElementById('sel-gtm').addEventListener('change', (e) => { state.gtmChannel = e.target.value; renderAll(); });
     document.getElementById('sel-model-type').addEventListener('change', renderHUD);
+    document.getElementById('inp-model-name').addEventListener('input', () => { modelNameTouched = true; });
+    document.getElementById('lab-name').addEventListener('click', () => { if (!isModalOpen() && !state.gameOver) openLabNameModal('rename'); });
     document.getElementById('sel-dataset').addEventListener('change', renderHUD);
     document.getElementById('sel-corpus').addEventListener('change', (e) => { state.corpusStrategy = e.target.value; renderHUD(); });
 
@@ -5204,6 +5288,8 @@
     }
     loadGame();
     renderAll();
+    renderLabName();
+    if (!state.labName) openLabNameModal('start');
     requestAnimationFrame(loop);
   
     // Standalone Dark/Light theme toggle
