@@ -345,6 +345,7 @@
                   </select>
                 </label>
               </div>
+              <div id="arch-info" class="text-[11px]"></div>
             </div>
 
             <!-- STAGE 2/3 GDT-STYLE ALLOCATION SLIDERS -->
@@ -372,6 +373,12 @@
                   <div class="flex justify-between text-[var(--muted-foreground)]"><span>Safety</span><span id="lbl-s-saf" class="font-mono">20%</span></div>
                   <input id="rng-s-saf" type="range" min="5" max="60" value="20" class="w-full" />
                 </label>
+              </div>
+
+              <div class="subpanel px-2 py-1.5 text-[11px] text-[var(--muted-foreground)] leading-snug space-y-0.5">
+                <div><strong class="text-[var(--foreground)]">Pre-training:</strong> raw intelligence. The biggest IQ lever. 55%+ wins Reasoning contracts.</div>
+                <div><strong class="text-[var(--foreground)]">Harness:</strong> tools, agents and product polish. A smaller IQ boost. 45%+ wins Agent contracts.</div>
+                <div><strong class="text-[var(--foreground)]">Safety:</strong> no IQ, but above 18% each launch raises your Safety score (Enterprise seats need 60%+). 35%+ wins Regulated contracts.</div>
               </div>
 
               <label class="block text-[var(--muted-foreground)]">
@@ -825,7 +832,9 @@
         // GPU pool: training runs, client contracts and research experiments all reserve a share of one cluster
         contractOffers: [],
         jobs: [],          // accepted contracts: { id, client, job, share, work, progress, pay, rp, grade, reqIQ }
-        experiments: [],   // running research: { techId, share, work, progress }
+        experiments: [],   // running research: { techId, share, work, progress, approach, chance, success, readout }
+        expFails: {},      // techId -> failed attempts (each makes the next try more likely to work)
+        expIqBoost: 0,     // one-off IQ boost for the next training run from a bold experiment
         clientLoyalty: {},
         clientRep: {},       // recurring clients' memory of you: -5..6
         modelProfile: null,  // the launched model doing client work: { arch, ds, pre, har, saf, name }
@@ -1136,6 +1145,7 @@
       }
       for (const tech of RESEARCH_TECHS) if (state.techs[tech.id] && tech.stabBonus) stab += tech.stabBonus;
       stab += (state.teamRoles.cuda_eng || 0) * 0.035;
+      if (state.stage === 1) stab += (ARCH_INFO[getStage1Arch()] || ARCH_INFO.classifier).stab;
       stab += (state.ownedHw.infiniband || 0) * 0.08;
       if (state.staff.greg) stab += 0.18;
       stab += getDatasetProfile().stab;
@@ -1287,9 +1297,7 @@
       let typeBonus = 1.0;
 
       if (state.stage === 1) {
-        const mt = document.getElementById('sel-model-type')?.value || 'classifier';
-        if (mt === 'rnn') typeBonus = 1.24;
-        if (mt === 'llm') typeBonus = 1.88;
+        typeBonus = (ARCH_INFO[getStage1Arch()] || ARCH_INFO.classifier).iq;
         dsBonus = getDatasetProfile().iq;
       } else {
         const preF = Math.pow(state.sliderPre / 45, 0.52);
@@ -1302,7 +1310,7 @@
       // NO free +2 floor! If you didn't upgrade hardware/tech/corpus, training yields ~0 gain -> Wrapper Penalty!
       const raw = Math.pow(getAlgoMultiplier(), 0.70) * Math.pow(trainTF, 0.27) * 3.40 * typeBonus * dsBonus * cs.iqEdge;
       // Your very first model is always a real step up from the toy baseline
-      return Math.max(Math.round(state.bestIQ * (state.modelsShipped === 0 ? 1.5 : 1.02)), Math.round(raw));
+      return Math.max(Math.round(state.bestIQ * (state.modelsShipped === 0 ? 1.5 : 1.02)), Math.round(raw * (1 + (state.expIqBoost || 0))));
     }
 
     function addLog(msg, tone = 'info') {
@@ -1434,6 +1442,35 @@
     // The model doing client work: the last one you launched (Stage 1 architecture/data, later its run focus)
     function getModelProfile() {
       return state.modelProfile || { arch: 'classifier', ds: 'public', pre: 45, har: 35, saf: 20, name: state.flagshipName };
+    }
+    // Stage 1 architectures: each one is a real trade-off, not just a bigger number.
+    const ARCH_INFO = {
+      classifier: { name: 'ConvNet', iq: 1.00, speed: 1.20, stab: 0.05, best: 'Vision', weak: 'Language' },
+      rnn:        { name: 'RNN',     iq: 1.24, speed: 1.00, stab: -0.03, best: 'Sequence', weak: 'Vision' },
+      llm:        { name: 'Transformer', iq: 1.88, speed: 0.87, stab: -0.04, best: 'Language', weak: 'nothing big', needs: 'Needs the Transformer paper' }
+    };
+    function getStage1Arch() { return document.getElementById('sel-model-type')?.value || 'classifier'; }
+    function renderArchInfo() {
+      const el = document.getElementById('arch-info');
+      if (!el || state.stage !== 1) return;
+      const cur = getStage1Arch();
+      const hasLLM = !!state.techs.transformers;
+      const pct = (v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`;
+      const col = (k) => {
+        const a = ARCH_INFO[k];
+        const locked = k === 'llm' && !hasLLM;
+        const sel = k === cur;
+        const speedTxt = a.speed === 1 ? 'normal' : (a.speed > 1 ? `${Math.round((a.speed - 1) * 100)}% faster` : `${Math.round((1 / a.speed - 1) * 100)}% slower`);
+        return `<div class="rounded-md px-1.5 py-1 ${locked ? 'opacity-50' : ''}" style="border:1px solid ${sel ? 'var(--primary)' : 'var(--border)'}; background:${sel ? 'color-mix(in srgb, var(--primary) 12%, transparent)' : 'transparent'};">
+          <div class="font-semibold text-[var(--foreground)]">${a.name}${sel ? ' ✓' : ''}</div>
+          <div>IQ <strong class="font-mono" style="color:${a.iq > 1 ? 'var(--success)' : 'var(--foreground)'};">×${a.iq.toFixed(2)}</strong></div>
+          <div>Speed <span class="font-mono" style="color:${a.speed > 1 ? 'var(--success)' : (a.speed < 1 ? 'var(--error)' : 'inherit')};">${speedTxt}</span></div>
+          <div>Stability <span class="font-mono" style="color:${a.stab > 0 ? 'var(--success)' : 'var(--error)'};">${pct(a.stab)}</span></div>
+          <div>Best: <span style="color:${JOB_DOMAINS[{ Vision: 'vision', Sequence: 'seq', Language: 'text' }[a.best]].color};">${a.best}</span> jobs</div>
+          ${locked ? `<div style="color:var(--warning);">${a.needs}</div>` : `<div>Weak: ${a.weak}</div>`}
+        </div>`;
+      };
+      el.innerHTML = `<div class="grid grid-cols-3 gap-1.5 text-[var(--muted-foreground)] leading-snug">${['classifier', 'rnn', 'llm'].map(col).join('')}</div>`;
     }
     const ARCH_FIT = { vision: { classifier: 1.0, rnn: 0.55, llm: 0.8 }, seq: { classifier: 0.55, rnn: 1.0, llm: 0.9 }, text: { classifier: 0.45, rnn: 0.8, llm: 1.1 } };
     const DS_FIT = { images: { vision: 1.15 }, curated: { text: 1.1, seq: 1.05 }, code: { text: 1.1, seq: 1.05 } };
@@ -1774,11 +1811,8 @@
       const effTF = Math.max(1, getComputeStats().effectiveTF);
       for (const e of [...state.experiments]) {
         e.progress += e.share * effTF * dt;
-        if (e.progress >= e.work) {
-          state.experiments = state.experiments.filter(x => x !== e);
-          const tech = RESEARCH_TECHS.find(t => t.id === e.techId);
-          if (tech && !state.techs[tech.id]) unlockTech(tech);
-        }
+        if (e.progress >= e.work) { finishExperiment(e); continue; }
+        if (e.success !== undefined && !e.readout && e.progress >= e.work * 0.5 && !isModalOpen() && !state.gameOver) openExperimentReadout(e);
       }
     }
 
@@ -2176,26 +2210,142 @@
     }
 
     // Research = pay RP & cash to design the experiment, then it needs GPU time to prove out.
-    function startExperiment(id, modeKey = 'fast') {
+    // Three ways to attack every idea. Odds go up after each failed attempt.
+    const EXPERIMENT_APPROACHES = {
+      safe:  { label: 'Replicate carefully', short: 'Safe', chance: 0.85, cost: 1.0, time: 1.25, blurb: 'Follow the paper to the letter. Slow, but it usually works.' },
+      bold:  { label: 'Try a novel twist', short: 'Bold', chance: 0.55, cost: 1.0, time: 1.0, blurb: 'Risky. If it works you get 60% of the RP back and +8% IQ on your next model.' },
+      cheap: { label: 'Quick and dirty', short: 'Cheap', chance: 0.65, cost: 0.5, time: 0.7, blurb: 'Half the RP and cash, and faster, but corners get cut.' }
+    };
+    function getExpChance(techId, approachKey) {
+      const a = EXPERIMENT_APPROACHES[approachKey];
+      const fails = (state.expFails && state.expFails[techId]) || 0;
+      return clamp(a.chance + fails * 0.12 + (state.teamRoles.ml_res || 0) * 0.01, 0.05, 0.97);
+    }
+    function canStartExperiment(tech, mode, approach) {
+      if (!tech || !mode || !approach || state.techs[tech.id] || isExperimentRunning(tech.id)) return false;
+      if (tech.req && !state.techs[tech.req]) return false;
+      if (tech.requiresEvent && !state.firedEvents[tech.requiresEvent]) return false;
+      return state.rp >= Math.ceil(tech.rpCost * approach.cost) && state.cash >= Math.round(getResearchCashCost(tech) * approach.cost);
+    }
+    // The card buttons pick GPUs (Fast/Lean); this card picks how to attack the idea.
+    function openExperimentDesign(id, modeKey) {
       const tech = RESEARCH_TECHS.find(t => t.id === id);
       const mode = EXPERIMENT_MODES[modeKey];
-      if (!tech || !mode || state.techs[id] || isExperimentRunning(id)) return;
-      if (tech.req && !state.techs[tech.req]) return;
-      if (tech.requiresEvent && !state.firedEvents[tech.requiresEvent]) return;
-      const cashCost = getResearchCashCost(tech);
-      if (state.rp < tech.rpCost || state.cash < cashCost) return;
+      if (!tech || !mode || isModalOpen()) return;
+      const fails = (state.expFails && state.expFails[id]) || 0;
+      const actions = Object.entries(EXPERIMENT_APPROACHES).map(([key, a]) => {
+        const rp = Math.ceil(tech.rpCost * a.cost), cash = Math.round(getResearchCashCost(tech) * a.cost);
+        const ok = canStartExperiment(tech, mode, a) && poolFits(mode.share);
+        return {
+          label: `${a.short}: ${Math.round(getExpChance(id, key) * 100)}% · ${fmtDur(getExperimentEta(tech, mode.share) * a.time)} · ${fmtNum(rp)} RP${cash > 0 ? ` + ${fmtCash(cash)}` : ''}`,
+          style: key === 'bold' ? 'btn-warning' : (key === 'safe' ? 'btn-primary' : ''),
+          disabled: !ok,
+          fn: () => { closeModal(); startExperiment(id, modeKey, key); }
+        };
+      });
+      actions.push({ label: 'Not now', style: '', fn: closeModal });
+      showModal({
+        kicker: `EXPERIMENT DESIGN · ${mode.label.toUpperCase()} (${pctTxt(mode.share)} OF GPUS)`,
+        title: tech.name,
+        body: 'How do you want to attack this? Halfway through you\'ll see early results and can push on, pivot or pull the plug.',
+        customHTML: `<div class="space-y-1.5 text-sm">${Object.values(EXPERIMENT_APPROACHES).map(a => `<div><strong>${a.short}: ${a.label}.</strong> <span class="text-[var(--muted-foreground)]">${a.blurb}</span></div>`).join('')}`
+          + (fails ? `<div style="color:var(--success);">You've failed this ${fails}× before. Each failure teaches you something: +${fails * 12}% odds.</div>` : '') + `</div>`,
+        meta: [`Unlocks: ${tech.desc}`],
+        actions
+      });
+    }
+
+    function startExperiment(id, modeKey = 'fast', approachKey = 'safe') {
+      const tech = RESEARCH_TECHS.find(t => t.id === id);
+      const mode = EXPERIMENT_MODES[modeKey];
+      const approach = EXPERIMENT_APPROACHES[approachKey];
+      if (!canStartExperiment(tech, mode, approach)) return;
       if (!poolFits(mode.share)) {
         Sound.alert();
         addLog(`Not enough free GPUs to run the ${tech.name} experiment (needs ${pctTxt(mode.share)}).`, 'warn');
         return;
       }
-      state.rp -= tech.rpCost;
+      const rpCost = Math.ceil(tech.rpCost * approach.cost), cashCost = Math.round(getResearchCashCost(tech) * approach.cost);
+      state.rp -= rpCost;
       state.cash -= cashCost;
       const effTF = Math.max(1, getComputeStats().effectiveTF);
-      state.experiments.push({ techId: id, share: mode.share, work: getExperimentBaseDur(tech) * 0.25 * effTF, progress: 0 });
+      const chance = getExpChance(id, approachKey);
+      state.experiments.push({
+        techId: id, share: mode.share, work: getExperimentBaseDur(tech) * 0.25 * effTF * approach.time, progress: 0,
+        approach: approachKey, chance, success: Math.random() < chance, readout: false, rpSpent: rpCost, cashSpent: cashCost
+      });
       Sound.click();
-      addLog(`Started experiments for ${tech.name} on ${pctTxt(mode.share)} of GPUs (~${fmtDur(getExperimentEta(tech, mode.share))}).`, 'info');
+      addLog(`Started a ${approach.short.toLowerCase()} experiment on ${tech.name} (${Math.round(chance * 100)}% odds, ${pctTxt(mode.share)} of GPUs, ~${fmtDur(getExperimentEta(tech, mode.share) * approach.time)}).`, 'info');
       renderAll();
+    }
+
+    // Halfway readout: a noisy hint of how it will end, and a choice.
+    function getExpSignal(e) {
+      if (!e.signal) {
+        const roll = Math.random();
+        e.signal = e.success ? (roll < 0.72 ? 'promising' : 'mixed') : (roll < 0.68 ? 'worrying' : 'mixed');
+      }
+      return e.signal;
+    }
+    function openExperimentReadout(e) {
+      const tech = RESEARCH_TECHS.find(t => t.id === e.techId);
+      if (!tech) { e.readout = true; return; }
+      e.readout = true;
+      const sig = getExpSignal(e);
+      const txt = {
+        promising: ['Early results look promising', 'The ablations line up with the hypothesis. Your researchers are quietly excited.', 'var(--success)'],
+        mixed: ['Early results are mixed', 'Some runs match, some don\'t. Could be noise, could be a dead end.', 'var(--warning)'],
+        worrying: ['Early results look worrying', 'The loss curves aren\'t behaving. Your researchers suspect a bug, or a bad idea.', 'var(--error)']
+      }[sig];
+      const safeChance = getExpChance(e.techId, 'safe');
+      const refundRp = Math.floor((e.rpSpent || 0) * 0.5), refundCash = Math.round((e.cashSpent || 0) * 0.5);
+      const actions = [
+        { label: `Push on (${Math.round(e.chance * 100)}% odds at the start)`, style: 'btn-primary', fn: () => { addLog(`Pushing on with ${tech.name}.`, 'info'); closeModal(); } },
+      ];
+      if (e.approach !== 'safe') {
+        actions.push({ label: `Pivot to the safe method (${Math.round(safeChance * 100)}% odds, +40% more time)`, style: 'btn-warning', fn: () => {
+          e.approach = 'safe'; e.chance = safeChance; e.success = Math.random() < safeChance; e.work *= 1.4; e.signal = null;
+          addLog(`Pivoted ${tech.name} to the safe method.`, 'info'); closeModal(); renderAll();
+        } });
+      }
+      actions.push({ label: `Pull the plug (get back ${fmtNum(refundRp)} RP${refundCash > 0 ? ` + ${fmtCash(refundCash)}` : ''})`, style: 'btn-danger', fn: () => {
+        state.experiments = state.experiments.filter(x => x !== e);
+        state.rp += refundRp; state.cash += refundCash;
+        addLog(`Stopped the ${tech.name} experiment early and freed its GPUs.`, 'warn'); closeModal(); renderAll();
+      } });
+      Sound.alert();
+      showModal({
+        kicker: `EXPERIMENT READOUT · ${EXPERIMENT_APPROACHES[e.approach].short.toUpperCase()}`,
+        title: tech.name,
+        body: 'Early signals are right most of the time, not always.',
+        customHTML: `<div class="text-sm"><strong style="color:${txt[2]};">${txt[0]}.</strong> ${txt[1]}</div>`,
+        meta: [`Halfway done`, `${pctTxt(e.share)} of GPUs`],
+        actions
+      });
+    }
+
+    function finishExperiment(e) {
+      state.experiments = state.experiments.filter(x => x !== e);
+      const tech = RESEARCH_TECHS.find(t => t.id === e.techId);
+      if (!tech || state.techs[tech.id]) return;
+      if (e.success === false) {
+        state.expFails[tech.id] = (state.expFails[tech.id] || 0) + 1;
+        const back = Math.floor((e.rpSpent || tech.rpCost) * 0.4);
+        state.rp += back;
+        Sound.alert();
+        spawnOrb('EXPERIMENT FAILED', '#ef4444');
+        addLog(`The ${tech.name} experiment failed. You salvaged ${fmtNum(back)} RP, and the next attempt is +12% more likely to work.`, 'bad');
+        renderAll();
+        return;
+      }
+      unlockTech(tech);
+      if (e.approach === 'bold') {
+        const back = Math.floor((e.rpSpent || tech.rpCost) * 0.6);
+        state.rp += back;
+        state.expIqBoost = Math.min(0.24, (state.expIqBoost || 0) + 0.08);
+        spawnOrb('BOLD BET PAID OFF!', '#f59e0b');
+        addLog(`Your bold twist on ${tech.name} worked: ${fmtNum(back)} RP back and +8% IQ on your next model.`, 'good');
+      }
     }
 
     function unlockTech(tech) {
@@ -2262,6 +2412,7 @@
       if (ch) speedMult *= ch.trainSpeed;
       if (state.staff.tomas) speedMult *= (getUsedDesks() > 28 ? 0.85 : 1.25);
       if (state.staff.chris) speedMult *= 0.90;
+      if (state.stage === 1) speedMult *= (ARCH_INFO[getStage1Arch()] || ARCH_INFO.classifier).speed;
       return speedMult;
     }
 
@@ -2298,6 +2449,7 @@
         duration: Math.max(30, baseDur / speedMult),
         baseDuration: Math.max(30, baseDur / speedMult),
         targetIQ: estimateNextModelIQ(),
+        expBoostUsed: state.expIqBoost || 0,
         lossHistory: [3.2],
         // Scaling-law forecast vs reality: luck > 0 means the loss lands below forecast (smarter model)
         luck: (Math.random() - 0.5) * 0.24,
@@ -2324,6 +2476,7 @@
       if (state.dsKey === dsProf.key) state.dsStreak += 1; else { state.dsKey = dsProf.key; state.dsStreak = 1; }
       if (dsProf.trust) state.publicTrust = clamp(state.publicTrust + dsProf.trust, 0, 100);
       Sound.click();
+      if (state.expIqBoost) { addLog(`Your bold experiment result is baked into this run (+${Math.round(state.expIqBoost * 100)}% IQ).`, 'good'); state.expIqBoost = 0; }
       addLog(`Launched training run: ${modelLabel} on ${pctTxt(share)} of GPUs (${dsProf.name} · ${fmtCash(cost)} upfront · ~${fmtDur(state.training.duration)} · Forecast IQ ~${fmtNum(state.training.targetIQ)}).`, 'info');
       renderAll();
     }
@@ -3807,6 +3960,7 @@
         b.className = `btn w-full ${a.style || ''}`;
         b.textContent = a.label;
         b.onclick = a.fn;
+        if (a.disabled) b.disabled = true;
         actEl.appendChild(b);
       });
     }
@@ -4804,6 +4958,7 @@
 
     // Keeps dataset dropdown labels live (real cost incl. licensing creep, architecture fit, staleness)
     function refreshDatasetUI() {
+      renderArchInfo();
       const dp = getDatasetProfile();
       if (state.stage === 1) {
         const arch = document.getElementById('sel-model-type')?.value || 'classifier';
@@ -5217,7 +5372,7 @@
               </button>
             ` : ''}
           </div>
-          <div class="text-xs text-[var(--muted-foreground)] leading-snug px-0.5">Each breakthrough costs RP &amp; cash to design, then needs GPU time to prove out. <strong>Fast</strong> holds 40% of GPUs, <strong>Lean</strong> holds 15% but takes ~2.7× longer.</div>
+          <div class="text-xs text-[var(--muted-foreground)] leading-snug px-0.5">Each breakthrough costs RP &amp; cash to design, then needs GPU time to prove out. <strong>Fast</strong> holds 40% of GPUs, <strong>Lean</strong> holds 15% but takes ~2.7× longer. Then pick an approach: safe, bold or cheap. Experiments can fail, and halfway you'll see early results.</div>
           <div class="space-y-2">
             ${list.map(t => {
               const done = !!state.techs[t.id];
@@ -5228,7 +5383,7 @@
               const locked = done || exp || missingEvent || missingReq;
               const btn = (mode) => {
                 const m = EXPERIMENT_MODES[mode];
-                return `<button class="btn ${mode === 'fast' ? 'btn-primary' : ''} shrink-0 font-mono" data-exp-btn="${t.id}" data-exp-mode="${mode}" onclick="startExperiment('${t.id}', '${mode}')">${m.label} · ${fmtDur(getExperimentEta(t, m.share))}</button>`;
+                return `<button class="btn ${mode === 'fast' ? 'btn-primary' : ''} shrink-0 font-mono" data-exp-btn="${t.id}" data-exp-mode="${mode}" onclick="openExperimentDesign('${t.id}', '${mode}')">${m.label} · ${fmtDur(getExperimentEta(t, m.share))}</button>`;
               };
               return `
                 <div class="subpanel p-2.5 space-y-1.5 ${done ? 'opacity-65' : ''}">
@@ -5240,10 +5395,11 @@
                         ${fmtNum(t.rpCost)} RP ${cCost > 0 ? `· ${fmtCash(cCost)}` : ''}
                         ${missingEvent ? ' · <span style="color:var(--warning);">Awaiting ArXiv Paper Drop</span>' : ''}
                         ${missingReq ? ` · <span style="color:var(--warning);">Needs ${techNameById(t.req)}</span>` : ''}
+                        ${!done && !exp && state.expFails[t.id] ? ` · <span style="color:var(--error);">Failed ${state.expFails[t.id]}× · next try +${state.expFails[t.id] * 12}%</span>` : ''}
                       </div>
                     </div>
                     ${done ? '<span class="text-xs font-semibold shrink-0" style="color:var(--success);">Done</span>' : ''}
-                    ${exp ? `<span class="text-xs font-mono shrink-0" style="color:var(--chart-2);">${pctTxt(exp.share)} GPUs</span>` : ''}
+                    ${exp ? `<span class="text-xs font-mono shrink-0 text-right" style="color:var(--chart-2);">${pctTxt(exp.share)} GPUs${exp.approach ? `<br>${EXPERIMENT_APPROACHES[exp.approach].short} · ${Math.round(exp.chance * 100)}%` : ''}${exp.readout && exp.signal ? `<br><span style="color:${{ promising: 'var(--success)', mixed: 'var(--warning)', worrying: 'var(--error)' }[exp.signal]};">${exp.signal}</span>` : ''}</span>` : ''}
                   </div>
                   ${exp ? `
                     <div class="flex items-center gap-2 text-xs">
@@ -5454,7 +5610,7 @@
           const t = RESEARCH_TECHS.find(x => x.id === btn.dataset.expBtn);
           const m = EXPERIMENT_MODES[btn.dataset.expMode];
           if (!t || !m) return;
-          btn.disabled = state.rp < t.rpCost || state.cash < getResearchCashCost(t) || !poolFits(m.share);
+          btn.disabled = state.rp < Math.ceil(t.rpCost * 0.5) || state.cash < Math.round(getResearchCashCost(t) * 0.5) || !poolFits(m.share);
           btn.textContent = `${m.label} · ${fmtDur(getExperimentEta(t, m.share))}`;
         });
         let expDone = false;
